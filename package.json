@@ -39,7 +39,7 @@
     }
   },
   "bin": {
-    "qa-mcp": "./bin/qa-mcp.mjs"
+    "qa-mcp": "bin/qa-mcp.mjs"
   },
   "files": [
     "bin/qa-mcp.mjs",
