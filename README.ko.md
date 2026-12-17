@@ -1,0 +1,60 @@
+# @ihyeon/qa-mcp
+
+`@ihyeon` QA 생태계(`browser-error-log`, `error-to-test`, `flow-qa`, `demo-video`)를 AI 코딩 에이전트에서 안전하게 호출할 수 있도록 제공하는 로컬 전용 [Model Context Protocol (MCP)](https://modelcontextprotocol.io) 서버입니다.
+
+> English documentation: [README.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.md)
+
+## 핵심 특징
+
+- **최소 런타임 의존성:** 기본 설치 의존성은 `@modelcontextprotocol/sdk`와 `zod` 두 개뿐입니다. 나머지 `@ihyeon/*` 패키지는 선택적 `peerDependencies`로 필요할 때만 워크스페이스에서 로드합니다.
+- **내장 계약 검증기(0 선택 의존성):** `qa_validate_contract`는 별도 패키지 설치 없이도 6종의 `@ihyeon` JSON 스키마와 교차 계약 쌍(`suite+report`, `errors+reference`, `errors+profile`)을 검증합니다.
+- **워크스페이스 샌드박스 기본 적용:** 모든 입출력 경로를 `--workspace` 기준으로 어휘 검증 및 `realpath` 검증하여 상위 경로 탈출(`../`), 외부 절대 경로, 널 바이트, 심볼릭 링크 우회를 차단합니다.
+- **사람 검토 게이트 보존:** `qa_analyze_errors`는 `@ihyeon/error-to-test`의 사람 검토 단계를 우회하지 않습니다.
+- **ESM + CommonJS 듀얼 지원:** Node 22/24/26, npm, strict 격리 `pnpm` 환경에서 모두 동작합니다.
+
+## 빠른 시작
+
+워크스페이스와 설치된 선택 패키지 상태를 먼저 점검합니다:
+
+```bash
+npx -y @ihyeon/qa-mcp doctor --workspace /path/to/your/project
+```
+
+사용 중인 MCP 클라이언트 설정 스니펫을 출력합니다:
+
+```bash
+# Claude Code / Claude Desktop
+npx -y @ihyeon/qa-mcp init-config --client claude --workspace /path/to/your/project
+
+# Codex CLI (~/.codex/config.toml)
+npx -y @ihyeon/qa-mcp init-config --client codex --workspace /path/to/your/project
+
+# Antigravity / 일반 JSON MCP 클라이언트
+npx -y @ihyeon/qa-mcp init-config --client antigravity --workspace /path/to/your/project
+```
+
+사용하려는 QA 도구만 프로젝트에 선택 설치하세요:
+
+```bash
+npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video
+```
+
+## 제공 MCP 도구 및 리소스
+
+| 이름 | 종류 | 필요한 선택 패키지 | 설명 |
+|---|---|---|---|
+| `qa_validate_contract` | Tool | 없음 (내장) | 6종 `@ihyeon` JSON 계약 또는 교차 계약 쌍 검증 |
+| `qa_analyze_errors` | Tool | `@ihyeon/error-to-test` | 브라우저 오류 그룹화 및 회귀 테스트 초안 생성(사람 검토 필수 유지) |
+| `qa_trace_error` | Tool | `@ihyeon/error-to-test` | 검증된 분석 번들에서 `{ project, eventId }` 추적 |
+| `qa_run_flow` | Tool | `@ihyeon/flow-qa` | 검토된 Flow QA 스위트 실행(`dryRun` 및 실패 케이스 연결 재실행 `rerunFromRunDir` 지원) |
+| `qa_compare_runs` | Tool | `@ihyeon/flow-qa` | 두 저장 실행 결과 비교 및 스텝 단위 차이 근거 반환 |
+| `qa_record_replay` | Tool | `@ihyeon/demo-video` | 저장된 Flow QA 실행을 MP4 또는 FFmpeg 없는 WebM 영상으로 녹화 |
+| `qa://workspace/runs` | Resource | 없음 (내장) | `<workspace>/.flowqa/runs`의 저장된 실행 목록(읽기 전용 JSON) |
+
+## 보안
+
+워크스페이스 샌드박스, 자식 프로세스 환경변수 시크릿 필터링, 취약점 제보 절차는 [SECURITY.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/SECURITY.md)를 참고하세요.
+
+## 라이선스
+
+MIT © Hyeonse Im

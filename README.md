@@ -1,0 +1,77 @@
+# @ihyeon/qa-mcp
+
+Local-first [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server exposing the `@ihyeon` QA ecosystem (`browser-error-log`, `error-to-test`, `flow-qa`, `demo-video`) to AI coding agents with strict workspace sandboxing and optional peer adapters.
+
+> 한국어 문서는 [README.ko.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.ko.md)를 참고하세요.
+
+## Why `@ihyeon/qa-mcp`?
+
+- **Minimal runtime footprint:** Only `@modelcontextprotocol/sdk` and `zod` are installed by default. All four `@ihyeon/*` QA packages are optional `peerDependencies` resolved lazily from your workspace.
+- **Zero-dependency Contract Validator built in:** `qa_validate_contract` validates 6 `@ihyeon` JSON schemas and cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`) with zero optional peers installed.
+- **Workspace-sandboxed by default:** All input/output paths are verified lexically and via `realpath` against `--workspace` (blocks `../` traversal, external absolute paths, null bytes, and symlink escapes).
+- **Review gate preserved:** `qa_analyze_errors` never bypasses `@ihyeon/error-to-test`'s human review gate.
+- **Dual ESM + CommonJS + TypeScript declarations:** Works in ESM, CommonJS, Node 22/24/26, npm, and strict isolated `pnpm`.
+
+## Quick Start
+
+Inspect your workspace and installed `@ihyeon/*` peers:
+
+```bash
+npx -y @ihyeon/qa-mcp doctor --workspace /path/to/your/project
+```
+
+Generate an MCP client configuration snippet:
+
+```bash
+# Claude Code / Claude Desktop
+npx -y @ihyeon/qa-mcp init-config --client claude --workspace /path/to/your/project
+
+# Codex CLI (~/.codex/config.toml)
+npx -y @ihyeon/qa-mcp init-config --client codex --workspace /path/to/your/project
+
+# Antigravity / generic JSON MCP clients
+npx -y @ihyeon/qa-mcp init-config --client antigravity --workspace /path/to/your/project
+```
+
+Install only the optional `@ihyeon/*` peer packages you want to call from your workspace:
+
+```bash
+npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video
+```
+
+## MCP Tools & Resource
+
+| Name | Type | Optional Peer Required | Purpose |
+|---|---|---|---|
+| `qa_validate_contract` | Tool | None (built-in) | Validate 6 `@ihyeon` JSON contracts or cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`) |
+| `qa_analyze_errors` | Tool | `@ihyeon/error-to-test` | Group browser errors and draft traceable regression test candidates (preserves human review gate) |
+| `qa_trace_error` | Tool | `@ihyeon/error-to-test` | Trace `{ project, eventId }` inside a verified analysis bundle |
+| `qa_run_flow` | Tool | `@ihyeon/flow-qa` | Validate and execute a reviewed Flow QA suite (`dryRun` and linked failed-case `rerunFromRunDir` supported) |
+| `qa_compare_runs` | Tool | `@ihyeon/flow-qa` | Compare two saved Flow QA runs with case transitions and per-step diff evidence |
+| `qa_record_replay` | Tool | `@ihyeon/demo-video` | Record a saved Flow QA run to MP4 or FFmpeg-free WebM (`dryRun`, `lang: "en" \| "ko"`) |
+| `qa://workspace/runs` | Resource | None (built-in) | Read-only JSON inventory of saved runs in `<workspace>/.flowqa/runs` |
+
+## Programmatic API
+
+```ts
+import { createQaMcpServer, validateContractJson } from '@ihyeon/qa-mcp';
+
+const check = validateContractJson(JSON.stringify({ project: 'shop', eventId: 'evt-1' }));
+const { server, sandbox } = await createQaMcpServer({ workspace: process.cwd() });
+```
+
+CommonJS is also supported via `require('@ihyeon/qa-mcp')`.
+
+## Requirements & Compatibility
+
+- **Node.js:** `^22.13.0 || ^24.0.0 || >=26.0.0`
+- **OS:** Linux, macOS, Windows
+- **Module Formats:** Native ESM (`import`) and CommonJS (`require`) with full `.d.ts` types
+
+## Security
+
+See [SECURITY.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/SECURITY.md) for the workspace sandbox model, environment filtering, and private vulnerability reporting.
+
+## License
+
+MIT © Hyeonse Im

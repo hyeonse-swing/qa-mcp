@@ -1,0 +1,474 @@
+import { lstat, mkdir, readdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  validateContractJson,
+  validateContractPairJson,
+  type ContractValidationResult,
+  type PairValidationResult,
+} from './contracts.js';
+import {
+  loadOptionalPackage,
+  type OptionalToolLoaders,
+} from './optional-tools.js';
+import { safeChildEnv, type WorkspaceSandbox } from './sandbox.js';
+
+export interface ValidateContractInput {
+  json?: string;
+  filePath?: string;
+  secondaryJson?: string;
+  secondaryFilePath?: string;
+}
+
+export interface AnalyzeErrorsInput {
+  inputPath?: string;
+  inlineText?: string;
+  profilePath?: string;
+  outDir?: string;
+  top?: number;
+  minCount?: number;
+  format?: 'auto' | 'json' | 'jsonl' | 'text';
+}
+
+export interface TraceErrorInput {
+  analysisDir: string;
+  eventId: string;
+  project?: string;
+  targetFingerprint?: string;
+}
+
+export interface RunFlowInput {
+  suitePath: string;
+  targetName?: string;
+  caseIds?: string[];
+  rerunFromRunDir?: string;
+  dryRun?: boolean;
+}
+
+export interface CompareRunsInput {
+  baselineRunDir: string;
+  currentRunDir: string;
+}
+
+export interface RecordReplayInput {
+  runDir: string;
+  caseId: string;
+  outPath: string;
+  format?: 'mp4' | 'webm';
+  lang?: 'en' | 'ko';
+  dryRun?: boolean;
+}
+
+export interface WorkspaceRunSummary {
+  runId: string;
+  runDir: string;
+  suiteId: string;
+  status: string;
+  startedAt: string;
+  passed: number;
+  failed: number;
+  total: number;
+}
+
+const MAX_READ_BYTES = 10 * 1024 * 1024;
+
+async function readWorkspaceText(sandbox: WorkspaceSandbox, relPath: string): Promise<{ resolved: string; content: string }> {
+  const resolved = await sandbox.resolveExisting(relPath);
+  const info = await lstat(resolved);
+  if (!info.isFile()) throw new Error(`Expected a regular file: ${relPath}`);
+  if (info.size > MAX_READ_BYTES) throw new Error(`File exceeds 10 MiB limit: ${relPath}`);
+  const content = await readFile(resolved, 'utf8');
+  return { resolved, content };
+}
+
+export async function handleValidateContract(
+  sandbox: WorkspaceSandbox,
+  input: ValidateContractInput,
+): Promise<ContractValidationResult | PairValidationResult> {
+  let primaryRaw = input.json;
+  if (!primaryRaw && input.filePath) {
+    primaryRaw = (await readWorkspaceText(sandbox, input.filePath)).content;
+  }
+  if (!primaryRaw) {
+    throw new Error('Provide either "json" or "filePath" inside the workspace.');
+  }
+
+  let secondaryRaw = input.secondaryJson;
+  if (!secondaryRaw && input.secondaryFilePath) {
+    secondaryRaw = (await readWorkspaceText(sandbox, input.secondaryFilePath)).content;
+  }
+
+  if (secondaryRaw !== undefined) {
+    return validateContractPairJson(primaryRaw, secondaryRaw);
+  }
+  return validateContractJson(primaryRaw);
+}
+
+export async function handleAnalyzeErrors(
+  sandbox: WorkspaceSandbox,
+  input: AnalyzeErrorsInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  let rawContent = input.inlineText;
+  let sourcePath: string | undefined;
+  if (!rawContent && input.inputPath) {
+    const file = await readWorkspaceText(sandbox, input.inputPath);
+    rawContent = file.content;
+    sourcePath = sandbox.toRelative(file.resolved);
+  }
+  if (!rawContent) {
+    throw new Error('Provide either "inputPath" or "inlineText" to analyze.');
+  }
+
+  let profileContent: string | undefined;
+  if (input.profilePath) {
+    profileContent = (await readWorkspaceText(sandbox, input.profilePath)).content;
+  }
+
+  const ett = loaders.loadErrorToTest
+    ? await loaders.loadErrorToTest(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/error-to-test', sandbox.root, searchDirs);
+
+  const analyzeErrors = ett.analyzeErrors as (
+    content: string,
+    options?: Record<string, unknown>,
+  ) => Record<string, unknown>;
+  if (typeof analyzeErrors !== 'function') {
+    throw new Error('@ihyeon/error-to-test does not export analyzeErrors().');
+  }
+
+  const analysis = analyzeErrors(rawContent, {
+    ...(profileContent !== undefined ? { profile: profileContent } : {}),
+    ...(input.top !== undefined ? { top: input.top } : {}),
+    ...(input.minCount !== undefined ? { minCount: input.minCount } : {}),
+    ...(input.format && input.format !== 'auto' ? { format: input.format } : {}),
+  });
+
+  let savedOutDir: string | undefined;
+  if (input.outDir) {
+    const writeBundle = ett.writeBundle as ((dir: string, bundle: unknown) => Promise<void>) | undefined;
+    if (typeof writeBundle !== 'function') {
+      throw new Error('@ihyeon/error-to-test does not export writeBundle().');
+    }
+    const targetDir = await sandbox.resolveOutput(input.outDir);
+    await writeBundle(targetDir, analysis);
+    savedOutDir = sandbox.toRelative(targetDir);
+  }
+
+  const groups = Array.isArray(analysis.groups) ? analysis.groups as Record<string, unknown>[] : [];
+  const candidates = Array.isArray(analysis.candidates) ? analysis.candidates as Record<string, unknown>[] : [];
+  const warnings = Array.isArray(analysis.warnings) ? analysis.warnings : [];
+
+  return {
+    schemaVersion: analysis.schemaVersion,
+    ...(sourcePath ? { sourcePath } : {}),
+    ...(savedOutDir ? { outDir: savedOutDir } : {}),
+    coverage: analysis.coverage,
+    groupCount: groups.length,
+    candidateCount: candidates.length,
+    groups: groups.slice(0, 25).map(g => ({
+      id: g.id,
+      project: g.project,
+      type: g.type,
+      count: g.count,
+      message: g.message,
+      sampleEventIds: Array.isArray(g.eventIds) ? (g.eventIds as string[]).slice(0, 5) : [],
+    })),
+    candidates: candidates.slice(0, 25).map(c => ({
+      id: c.id,
+      groupId: c.groupId,
+      title: c.title,
+      state: c.state,
+      questions: c.questions,
+    })),
+    warnings,
+    reviewNotice: 'Draft candidates require human review before execution; qa-mcp never bypasses the review gate.',
+  };
+}
+
+export async function handleTraceError(
+  sandbox: WorkspaceSandbox,
+  input: TraceErrorInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const analysisDir = await sandbox.resolveExisting(input.analysisDir);
+  const ett = loaders.loadErrorToTest
+    ? await loaders.loadErrorToTest(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/error-to-test', sandbox.root, searchDirs);
+
+  const readEventTrace = ett.readEventTrace as (
+    dir: string,
+    eventId: string,
+    options?: { project?: string; targetFingerprint?: string },
+  ) => Promise<Record<string, unknown>>;
+  if (typeof readEventTrace !== 'function') {
+    throw new Error('@ihyeon/error-to-test does not export readEventTrace().');
+  }
+
+  const trace = await readEventTrace(analysisDir, input.eventId, {
+    ...(input.project !== undefined ? { project: input.project } : {}),
+    ...(input.targetFingerprint !== undefined ? { targetFingerprint: input.targetFingerprint } : {}),
+  });
+  return {
+    ...trace,
+    analysisDir: sandbox.toRelative(analysisDir),
+  };
+}
+
+export async function handleRunFlow(
+  sandbox: WorkspaceSandbox,
+  input: RunFlowInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const suiteAbs = await sandbox.resolveExisting(input.suitePath);
+  const flowQa = loaders.loadFlowQa
+    ? await loaders.loadFlowQa(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/flow-qa', sandbox.root, searchDirs);
+
+  const validateSuite = flowQa.validateSuite as (s: unknown) => { ok: boolean; suite?: Record<string, unknown>; issues?: unknown[] };
+  const readConfig = flowQa.readConfig as (ws: string) => Promise<Record<string, unknown>>;
+  const runSuite = flowQa.runSuite as (opts: Record<string, unknown>) => Promise<{ runDir: string; report: Record<string, unknown> }>;
+
+  const suiteFile = await readWorkspaceText(sandbox, input.suitePath);
+  let rawSuite: unknown;
+  try {
+    rawSuite = JSON.parse(suiteFile.content.replace(/^\uFEFF/, ''));
+  } catch (error) {
+    return {
+      ok: false,
+      stage: 'parse',
+      suitePath: sandbox.toRelative(suiteAbs),
+      error: `Invalid JSON in suite file: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+  const validation = validateSuite(rawSuite);
+  if (!validation.ok || !validation.suite) {
+    return {
+      ok: false,
+      stage: 'validate',
+      suitePath: sandbox.toRelative(suiteAbs),
+      issues: validation.issues ?? [],
+    };
+  }
+
+  let caseIds: readonly string[] | undefined = input.caseIds;
+  let parentRunId: string | undefined;
+  let targetName: string | undefined = input.targetName;
+
+  const config = typeof readConfig === 'function' ? await readConfig(sandbox.root) : undefined;
+
+  if (input.rerunFromRunDir) {
+    const parentDir = await sandbox.resolveExisting(input.rerunFromRunDir);
+    const readSavedReport = flowQa.readSavedReport as (p: string) => Promise<Record<string, unknown>>;
+    const prepareRerunSelection = flowQa.prepareRerunSelection as (
+      previous: Record<string, unknown>,
+      suite: Record<string, unknown>,
+      settings: Record<string, unknown>,
+    ) => { caseIds: string[]; targetName: string; targetFingerprint: string; targetMatches: boolean };
+    const parentReport = await readSavedReport(parentDir);
+    parentRunId = typeof parentReport.runId === 'string' ? parentReport.runId : undefined;
+
+    if (typeof prepareRerunSelection === 'function' && config) {
+      const prepared = prepareRerunSelection(parentReport, validation.suite, config);
+      if (input.targetName && input.targetName !== prepared.targetName) {
+        return {
+          ok: false,
+          stage: 'rerun-prepare',
+          reason: `Requested target "${input.targetName}" does not match original run target "${prepared.targetName}".`,
+          expectedTargetName: prepared.targetName,
+        };
+      }
+      if (!prepared.targetMatches) {
+        return {
+          ok: false,
+          stage: 'rerun-prepare',
+          reason: `Target "${prepared.targetName}" changed since the original run (${prepared.targetFingerprint}).`,
+          targetName: prepared.targetName,
+          targetFingerprint: prepared.targetFingerprint,
+        };
+      }
+      targetName = prepared.targetName;
+      caseIds = prepared.caseIds;
+    } else {
+      const failed = (Array.isArray(parentReport.cases) ? parentReport.cases as Record<string, unknown>[] : [])
+        .filter(c => c.status === 'failed' || c.status === 'error')
+        .map(c => String(c.id));
+      caseIds = failed;
+      const reportTarget = parentReport.target as Record<string, unknown> | undefined;
+      if (!targetName && reportTarget && typeof reportTarget.name === 'string') {
+        targetName = reportTarget.name;
+      }
+    }
+
+    if (!caseIds || caseIds.length === 0) {
+      return {
+        ok: true,
+        skipped: true,
+        reason: 'No failed or errored cases to rerun.',
+        suiteId: validation.suite.id,
+        suitePath: sandbox.toRelative(suiteAbs),
+        ...(targetName ? { targetName } : {}),
+        ...(parentRunId ? { parentRunId } : {}),
+      };
+    }
+  }
+
+  if (!targetName) {
+    throw new Error('Provide "targetName" (or "rerunFromRunDir" with a saved target).');
+  }
+
+  if (input.dryRun) {
+    return {
+      ok: true,
+      dryRun: true,
+      suiteId: validation.suite.id,
+      suitePath: sandbox.toRelative(suiteAbs),
+      targetName,
+      ...(caseIds ? { selectedCaseIds: [...caseIds] } : {}),
+      ...(parentRunId ? { parentRunId } : {}),
+    };
+  }
+
+  if (!config) {
+    throw new Error('@ihyeon/flow-qa does not export readConfig().');
+  }
+  const result = await runSuite({
+    workspace: sandbox.root,
+    suite: validation.suite,
+    config,
+    targetName,
+    ...(caseIds ? { caseIds } : {}),
+    ...(parentRunId ? { parentRunId } : {}),
+  });
+
+  const report = result.report;
+  const cases = Array.isArray(report.cases) ? report.cases as Record<string, unknown>[] : [];
+  return {
+    ok: report.status === 'passed',
+    runId: report.runId,
+    runDir: sandbox.toRelative(result.runDir),
+    suiteId: report.suiteId,
+    suiteHash: report.suiteHash,
+    status: report.status,
+    ...(parentRunId ? { parentRunId } : {}),
+    cases: cases.map(c => ({
+      id: c.id,
+      title: c.title,
+      status: c.status,
+      ...(c.reason ? { reason: c.reason } : {}),
+    })),
+  };
+}
+
+export async function handleCompareRuns(
+  sandbox: WorkspaceSandbox,
+  input: CompareRunsInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const baselineAbs = await sandbox.resolveExisting(input.baselineRunDir);
+  const currentAbs = await sandbox.resolveExisting(input.currentRunDir);
+
+  const flowQa = loaders.loadFlowQa
+    ? await loaders.loadFlowQa(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/flow-qa', sandbox.root, searchDirs);
+
+  const readSavedReport = flowQa.readSavedReport as (p: string) => Promise<Record<string, unknown>>;
+  const compareReports = flowQa.compareReports as (a: Record<string, unknown>, b: Record<string, unknown>) => Record<string, unknown>;
+
+  const baseline = await readSavedReport(baselineAbs);
+  const current = await readSavedReport(currentAbs);
+  const comparison = compareReports(baseline, current);
+
+  return {
+    ...comparison,
+    baselineRunDir: sandbox.toRelative(baselineAbs),
+    currentRunDir: sandbox.toRelative(currentAbs),
+  };
+}
+
+export async function handleRecordReplay(
+  sandbox: WorkspaceSandbox,
+  input: RecordReplayInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const runDirAbs = await sandbox.resolveExisting(input.runDir);
+  const outPathAbs = await sandbox.resolveOutput(input.outPath);
+  if (!input.dryRun) {
+    await mkdir(path.dirname(outPathAbs), { recursive: true });
+  }
+
+  const demoVideo = loaders.loadDemoVideo
+    ? await loaders.loadDemoVideo(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/demo-video', sandbox.root, searchDirs);
+
+  const replayFlowQa = demoVideo.replayFlowQa as (opts: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  if (typeof replayFlowQa !== 'function') {
+    throw new Error('@ihyeon/demo-video does not export replayFlowQa().');
+  }
+
+  const res = await replayFlowQa({
+    runDir: runDirAbs,
+    caseId: input.caseId,
+    outPath: outPathAbs,
+    format: input.format ?? 'mp4',
+    lang: input.lang ?? 'en',
+    dryRun: input.dryRun ?? false,
+    cwd: sandbox.root,
+    env: safeChildEnv(),
+  });
+
+  return {
+    ...res,
+    runDir: sandbox.toRelative(runDirAbs),
+    outPath: sandbox.toRelative(outPathAbs),
+  };
+}
+
+export async function handleListWorkspaceRuns(
+  sandbox: WorkspaceSandbox,
+): Promise<{ workspace: string; runs: WorkspaceRunSummary[] }> {
+  const runsRoot = path.join(sandbox.root, '.flowqa', 'runs');
+  let entries: string[];
+  try {
+    const info = await lstat(runsRoot);
+    if (!info.isDirectory() || info.isSymbolicLink()) {
+      return { workspace: sandbox.root, runs: [] };
+    }
+    entries = (await readdir(runsRoot)).sort().reverse();
+  } catch {
+    return { workspace: sandbox.root, runs: [] };
+  }
+
+  const runs: WorkspaceRunSummary[] = [];
+  for (const name of entries.slice(0, 50)) {
+    const dir = path.join(runsRoot, name);
+    const reportPath = path.join(dir, 'qa-report.json');
+    try {
+      const dirStat = await lstat(dir);
+      if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) continue;
+      const fileStat = await lstat(reportPath);
+      if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.size > MAX_READ_BYTES) continue;
+      const raw = JSON.parse(await readFile(reportPath, 'utf8')) as Record<string, unknown>;
+      const cases = Array.isArray(raw.cases) ? raw.cases as Record<string, unknown>[] : [];
+      const passed = cases.filter(c => c.status === 'passed').length;
+      const failed = cases.filter(c => c.status === 'failed' || c.status === 'error').length;
+      runs.push({
+        runId: typeof raw.runId === 'string' ? raw.runId : name,
+        runDir: sandbox.toRelative(dir),
+        suiteId: typeof raw.suiteId === 'string' ? raw.suiteId : 'unknown',
+        status: typeof raw.status === 'string' ? raw.status : 'unknown',
+        startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : '',
+        passed,
+        failed,
+        total: cases.length,
+      });
+    } catch {
+      // Ignore unreadable or non-report entries
+    }
+  }
+  return { workspace: sandbox.root, runs };
+}

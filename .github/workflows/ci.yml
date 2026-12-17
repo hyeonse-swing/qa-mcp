@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }} · Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            node: "22.13.0"
+          - os: ubuntu-latest
+            node: "24.22.3"
+          - os: ubuntu-latest
+            node: "26.13.1"
+          - os: macos-latest
+            node: "24.22.3"
+          - os: windows-latest
+            node: "24.22.3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+
+  package_compat:
+    name: Package & Consumer Compatibility (publint · attw · pnpm strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Verify tarball with publint --strict and attw
+        run: |
+          TARBALL=$(npm pack --silent)
+          npx --yes publint --strict "$TARBALL"
+          npx --yes @arethetypeswrong/cli --pack "$TARBALL"
+      - name: Verify strict isolated pnpm@10 consumer (ESM, CJS, CLI, stdio MCP)
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.11.0 --activate
+          TARBALL="$(pwd)/$(npm pack --silent)"
+          TMP_DIR="$(mktemp -d)"
+          cat > "$TMP_DIR/.npmrc" <<'EOF'
+          node-linker=isolated
+          hoist=false
+          shamefully-hoist=false
+          EOF
+          cat > "$TMP_DIR/package.json" <<'EOF'
+          { "name": "qa-mcp-pnpm-consumer", "private": true, "type": "module" }
+          EOF
+          pnpm --dir "$TMP_DIR" add "$TARBALL"
+          node --input-type=module -e "import { createQaMcpServer, validateContractJson, PACKAGE_VERSION } from '$TMP_DIR/node_modules/@ihyeon/qa-mcp/dist/esm/index.js'; if (!PACKAGE_VERSION || typeof createQaMcpServer !== 'function') throw new Error('ESM failed'); const r = validateContractJson('{\"project\":\"p\",\"eventId\":\"e\"}'); if (!r.valid) throw new Error('validate failed');"
+          node -e "const cjs = require('$TMP_DIR/node_modules/@ihyeon/qa-mcp'); if (!cjs.PACKAGE_VERSION || typeof cjs.createQaMcpServer !== 'function') throw new Error('CJS failed');"
+          "$TMP_DIR/node_modules/.bin/qa-mcp" --version
+          "$TMP_DIR/node_modules/.bin/qa-mcp" doctor --workspace "$TMP_DIR" --json
+          "$TMP_DIR/node_modules/.bin/qa-mcp" init-config --client codex --workspace "$TMP_DIR"
+
+  publish:
+    name: Publish to npm
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    needs: [test, package_compat]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.gate.outputs.version }}
+      candidate: ${{ steps.gate.outputs.candidate }}
+      publish: ${{ steps.gate.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+      - run: npm ci
+      - id: gate
+        run: node scripts/npm-release.mjs gate
+      - if: steps.gate.outputs.publish == 'true'
+        run: npm publish --provenance --access public
+      - if: steps.gate.outputs.candidate == 'true'
+        env:
+          REQUIRE_LATEST: ${{ steps.gate.outputs.publish }}
+        run: node scripts/npm-release.mjs verify
+
+  github_release:
+    name: Create GitHub Release
+    if: needs.publish.outputs.candidate == 'true'
+    needs: [publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.22.3"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          QA_MCP_RELEASE_VERSION: ${{ needs.publish.outputs.version }}
+          QA_MCP_RELEASE_CANDIDATE: ${{ needs.publish.outputs.candidate }}
+        run: node scripts/github-release.mjs

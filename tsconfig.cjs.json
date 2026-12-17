@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "sourceMap": false,
+    "newLine": "lf",
+    "rootDir": "src",
+    "outDir": "dist/cjs",
+    "types": ["node"]
+  },
+  "include": ["src/cjs.ts", "src/core/**/*.ts"]
+}

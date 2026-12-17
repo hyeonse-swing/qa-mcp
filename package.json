@@ -1,0 +1,93 @@
+{
+  "name": "@ihyeon/qa-mcp",
+  "version": "0.1.0",
+  "description": "Local-first Model Context Protocol (MCP) server exposing @ihyeon QA tools with workspace sandboxing and optional peer adapters.",
+  "license": "MIT",
+  "author": "Hyeonse Im",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hyeonse-swing/qa-mcp.git"
+  },
+  "homepage": "https://github.com/hyeonse-swing/qa-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/hyeonse-swing/qa-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "qa",
+    "testing",
+    "flow-qa",
+    "error-to-test",
+    "demo-video",
+    "ai-agent"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/cjs/cjs.js",
+  "types": "./dist/cjs/cjs.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/esm/index.d.ts",
+        "default": "./dist/esm/index.js"
+      },
+      "require": {
+        "types": "./dist/cjs/cjs.d.ts",
+        "default": "./dist/cjs/cjs.js"
+      }
+    }
+  },
+  "bin": {
+    "qa-mcp": "./bin/qa-mcp.mjs"
+  },
+  "files": [
+    "bin/qa-mcp.mjs",
+    "dist",
+    "llms.txt",
+    "README.ko.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test \"tests/*.test.mjs\"",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "@ihyeon/browser-error-log-protocol": ">=0.2.42",
+    "@ihyeon/demo-video": ">=0.5.0",
+    "@ihyeon/error-to-test": ">=0.5.20",
+    "@ihyeon/flow-qa": ">=0.16.0"
+  },
+  "peerDependenciesMeta": {
+    "@ihyeon/browser-error-log-protocol": {
+      "optional": true
+    },
+    "@ihyeon/demo-video": {
+      "optional": true
+    },
+    "@ihyeon/error-to-test": {
+      "optional": true
+    },
+    "@ihyeon/flow-qa": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "5.9.3"
+  }
+}
