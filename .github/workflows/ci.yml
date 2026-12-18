@@ -87,10 +87,11 @@ jobs:
       candidate: ${{ steps.gate.outputs.candidate }}
       publish: ${{ steps.gate.outputs.publish }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: "24.22.3"
           registry-url: "https://registry.npmjs.org"
@@ -99,7 +100,9 @@ jobs:
       - id: gate
         run: node scripts/npm-release.mjs gate
       - if: steps.gate.outputs.publish == 'true'
-        run: npm publish --provenance --access public
+        run: |
+          npm install --global npm@11.21.0
+          npm publish --provenance --access public
       - if: steps.gate.outputs.candidate == 'true'
         env:
           REQUIRE_LATEST: ${{ steps.gate.outputs.publish }}
