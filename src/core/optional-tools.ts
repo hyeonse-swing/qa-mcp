@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +39,25 @@ export interface OptionalToolStatus {
   installCommand: string;
 }
 
+function readPackageVersionFromEntry(entryPath: string, expectedName: string): string | undefined {
+  let dir = path.dirname(entryPath);
+  for (let depth = 0; depth < 8; depth++) {
+    const pkgPath = path.join(dir, 'package.json');
+    try {
+      const parsed = JSON.parse(readFileSync(pkgPath, 'utf8')) as { name?: string; version?: string };
+      if (parsed.name === expectedName && typeof parsed.version === 'string') {
+        return parsed.version;
+      }
+    } catch {
+      // Keep walking upward toward package root.
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return undefined;
+}
+
 function tryResolveFromDir(packageName: string, baseDir: string): { entry: string; version?: string } | null {
   try {
     const req = createRequire(path.join(baseDir, '__qa_mcp_resolver__.cjs'));
@@ -47,7 +67,8 @@ function tryResolveFromDir(packageName: string, baseDir: string): { entry: strin
       const pkg = req(`${packageName}/package.json`) as { version?: string };
       version = pkg.version;
     } catch {
-      // package.json might not be exported in older packages; locate via entry parent
+      // package.json is often not listed in strict exports maps; walk upward from resolved entry.
+      version = readPackageVersionFromEntry(entry, packageName);
     }
     return { entry, version };
   } catch {

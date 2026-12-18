@@ -6,7 +6,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { PACKAGE_VERSION } from '../dist/esm/index.js';
+import {
+  buildClientConfigSnippet,
+  isSupportedMcpClient,
+  PACKAGE_VERSION,
+  SUPPORTED_MCP_CLIENTS,
+} from '../dist/esm/index.js';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -63,26 +68,87 @@ test('CLI doctor reports workspace validity and optional package status', async 
   }
 });
 
-test('CLI init-config outputs valid snippets for claude, codex, antigravity, and generic', async () => {
+test('CLI init-config outputs parseable schema-valid configs for all supported MCP clients and rejects invalid clients', async () => {
   const tmp = await mkdtemp(path.join(tmpdir(), 'qa-mcp-cli-cfg-'));
+  const expectedWorkspace = path.resolve(tmp);
+  const expectedArgs = ['-y', '@ihyeon/qa-mcp', '--workspace', expectedWorkspace];
+
   try {
-    for (const client of ['claude', 'antigravity', 'generic']) {
+    // Programmatic export parity check
+    assert.deepEqual([...SUPPORTED_MCP_CLIENTS], [
+      'claude-desktop',
+      'claude-code',
+      'cursor',
+      'codex',
+      'vscode',
+      'antigravity',
+      'claude',
+      'generic',
+    ]);
+    assert.equal(isSupportedMcpClient('vscode'), true);
+    assert.equal(isSupportedMcpClient('cursor'), true);
+    assert.equal(isSupportedMcpClient('claude-desktop'), true);
+    assert.equal(isSupportedMcpClient('claude-code'), true);
+    assert.equal(isSupportedMcpClient('unknown-client'), false);
+
+    // 1. Standard mcpServers JSON clients
+    for (const client of ['claude-desktop', 'cursor', 'antigravity', 'claude', 'generic']) {
       const res = await runCli(['init-config', '--client', client, '--workspace', tmp]);
-      assert.equal(res.code, 0);
+      assert.equal(res.code, 0, `Expected exit 0 for ${client}, got stderr: ${res.stderr}`);
       const parsed = JSON.parse(res.stdout);
-      assert.ok(parsed.mcpServers['ihyeon-qa']);
+      assert.ok(parsed.mcpServers && parsed.mcpServers['ihyeon-qa']);
       assert.equal(parsed.mcpServers['ihyeon-qa'].command, 'npx');
-      assert.ok(parsed.mcpServers['ihyeon-qa'].args.includes(tmp));
+      assert.deepEqual(parsed.mcpServers['ihyeon-qa'].args, expectedArgs);
+
+      const apiRes = buildClientConfigSnippet(client, tmp);
+      assert.equal(apiRes.format, 'json');
+      assert.equal(apiRes.snippet, res.stdout);
     }
 
+    // 2. Claude Code (.mcp.json) includes explicit type: "stdio"
+    const claudeCodeRes = await runCli(['init-config', '--client', 'claude-code', '--workspace', tmp]);
+    assert.equal(claudeCodeRes.code, 0);
+    const claudeCodeParsed = JSON.parse(claudeCodeRes.stdout);
+    assert.equal(claudeCodeParsed.mcpServers['ihyeon-qa'].type, 'stdio');
+    assert.equal(claudeCodeParsed.mcpServers['ihyeon-qa'].command, 'npx');
+    assert.deepEqual(claudeCodeParsed.mcpServers['ihyeon-qa'].args, expectedArgs);
+
+    // 3. VS Code (.vscode/mcp.json) uses top-level "servers" + type: "stdio"
+    const vscodeRes = await runCli(['init-config', '--client', 'vscode', '--workspace', tmp]);
+    assert.equal(vscodeRes.code, 0);
+    const vscodeParsed = JSON.parse(vscodeRes.stdout);
+    assert.equal(vscodeParsed.mcpServers, undefined);
+    assert.ok(vscodeParsed.servers && vscodeParsed.servers['ihyeon-qa']);
+    assert.equal(vscodeParsed.servers['ihyeon-qa'].type, 'stdio');
+    assert.equal(vscodeParsed.servers['ihyeon-qa'].command, 'npx');
+    assert.deepEqual(vscodeParsed.servers['ihyeon-qa'].args, expectedArgs);
+
+    // 4. Codex CLI (TOML)
     const codexRes = await runCli(['init-config', '--client', 'codex', '--workspace', tmp]);
     assert.equal(codexRes.code, 0);
-    assert.match(codexRes.stdout, /\[mcp_servers\.ihyeon_qa\]/);
-    assert.match(codexRes.stdout, /command = "npx"/);
+    const codexLines = codexRes.stdout.trim().split(/\r?\n/);
+    assert.equal(codexLines[0], '[mcp_servers.ihyeon_qa]');
+    assert.equal(codexLines[1], 'command = "npx"');
+    assert.ok(codexLines[2].startsWith('args = '));
+    const parsedTomlArgs = JSON.parse(codexLines[2].slice('args = '.length));
+    assert.deepEqual(parsedTomlArgs, expectedArgs);
 
+    // 5. Default --client (omitted) preserves backwards-compatible generic JSON output
+    const defaultRes = await runCli(['init-config', '--workspace', tmp]);
+    assert.equal(defaultRes.code, 0);
+    const defaultParsed = JSON.parse(defaultRes.stdout);
+    assert.deepEqual(defaultParsed.mcpServers['ihyeon-qa'].args, expectedArgs);
+
+    // 6. Invalid client name and missing value return exit code 2 + clear usage error
     const badClient = await runCli(['init-config', '--client', 'unknown-client']);
     assert.equal(badClient.code, 2);
-    assert.match(badClient.stderr, /Unknown --client/);
+    assert.match(badClient.stderr, /Unknown --client "unknown-client"/);
+    assert.match(badClient.stderr, /claude-desktop/);
+    assert.match(badClient.stderr, /vscode/);
+
+    const missingClientVal = await runCli(['init-config', '--client']);
+    assert.equal(missingClientVal.code, 2);
+    assert.match(missingClientVal.stderr, /Missing value for --client/);
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

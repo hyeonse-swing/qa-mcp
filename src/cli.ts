@@ -5,8 +5,9 @@ import {
   createQaMcpServer,
   createWorkspaceSandbox,
   inspectOptionalTools,
+  isSupportedMcpClient,
   PACKAGE_VERSION,
-  type McpClientTarget,
+  SUPPORTED_MCP_CLIENTS,
 } from './index.js';
 
 const HELP_TEXT = `@ihyeon/qa-mcp v${PACKAGE_VERSION}
@@ -17,7 +18,7 @@ Usage:
   qa-mcp [--workspace <dir>]                         Start stdio MCP server (default)
   qa-mcp doctor [--workspace <dir>] [--json]         Inspect Node, workspace, and optional @ihyeon packages
   qa-mcp init-config [--client <name>] [--workspace <dir>]
-                                                     Print MCP client config (claude|codex|antigravity|generic)
+                                                     Print MCP client config (claude-desktop|claude-code|cursor|codex|vscode|antigravity|claude|generic)
   qa-mcp --version | -v                              Print package version
   qa-mcp --help | -h                                 Print this help text
 
@@ -84,9 +85,11 @@ export async function main(
       io.stderr('Missing value for --client.\n');
       return 2;
     }
-    const rawClient = (clientFlag.value ?? 'generic') as McpClientTarget;
-    if (!['claude', 'codex', 'antigravity', 'generic'].includes(rawClient)) {
-      io.stderr(`Unknown --client "${rawClient}". Expected one of: claude, codex, antigravity, generic.\n`);
+    const rawClient = clientFlag.value ?? 'generic';
+    if (!isSupportedMcpClient(rawClient)) {
+      io.stderr(
+        `Unknown --client "${rawClient}". Expected one of: ${SUPPORTED_MCP_CLIENTS.join(', ')}.\n`,
+      );
       return 2;
     }
     const result = buildClientConfigSnippet(rawClient, workspaceArg);
@@ -143,7 +146,9 @@ export async function main(
 
   try {
     const { server } = await createQaMcpServer({ workspace: workspaceArg });
-    const transport = new StdioServerTransport();
+    const transport = new StdioServerTransport(process.stdin, process.stdout, {
+      maxBufferSize: 16 * 1024 * 1024,
+    });
     await server.connect(transport);
     return 0;
   } catch (error) {

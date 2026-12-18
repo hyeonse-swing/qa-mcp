@@ -23,6 +23,9 @@ export function inspectOptionalTools(workspaceRoot: string): OptionalToolStatus[
 
 export {
   buildClientConfigSnippet,
+  isSupportedMcpClient,
+  SUPPORTED_MCP_CLIENTS,
+  type ClientConfigSnippetResult,
   type McpClientTarget,
 } from './core/config-snippet.js';
 export {

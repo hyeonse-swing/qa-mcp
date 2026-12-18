@@ -119,6 +119,9 @@ export async function handleAnalyzeErrors(
   if (!rawContent) {
     throw new Error('Provide either "inputPath" or "inlineText" to analyze.');
   }
+  if (Buffer.byteLength(rawContent, 'utf8') > MAX_READ_BYTES) {
+    throw new Error('Inline input exceeds 10 MiB limit.');
+  }
 
   let profileContent: string | undefined;
   if (input.profilePath) {

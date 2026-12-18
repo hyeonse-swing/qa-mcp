@@ -23,8 +23,13 @@ npx -y @ihyeon/qa-mcp doctor --workspace /path/to/your/project
 사용 중인 MCP 클라이언트 설정 스니펫을 출력합니다:
 
 ```bash
-# Claude Code / Claude Desktop
-npx -y @ihyeon/qa-mcp init-config --client claude --workspace /path/to/your/project
+# Claude Desktop (claude_desktop_config.json) / Claude Code (.mcp.json)
+npx -y @ihyeon/qa-mcp init-config --client claude-desktop --workspace /path/to/your/project
+npx -y @ihyeon/qa-mcp init-config --client claude-code --workspace /path/to/your/project
+
+# Cursor (.cursor/mcp.json) / VS Code (.vscode/mcp.json)
+npx -y @ihyeon/qa-mcp init-config --client cursor --workspace /path/to/your/project
+npx -y @ihyeon/qa-mcp init-config --client vscode --workspace /path/to/your/project
 
 # Codex CLI (~/.codex/config.toml)
 npx -y @ihyeon/qa-mcp init-config --client codex --workspace /path/to/your/project

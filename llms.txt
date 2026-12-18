@@ -5,7 +5,7 @@ Local-first Model Context Protocol (MCP) stdio server exposing the @ihyeon QA ec
 ## CLI Commands
 - `qa-mcp [--workspace <dir>]` — Start stdio MCP server bound to `<dir>` (defaults to `process.cwd()`).
 - `qa-mcp doctor [--workspace <dir>] [--json]` — Inspect Node version, workspace validity, and optional `@ihyeon/*` peer packages.
-- `qa-mcp init-config [--client claude|codex|antigravity|generic] [--workspace <dir>]` — Print MCP client configuration snippet.
+- `qa-mcp init-config [--client claude-desktop|claude-code|cursor|codex|vscode|antigravity|claude|generic] [--workspace <dir>]` — Print MCP client configuration snippet.
 - `qa-mcp --version` / `qa-mcp --help`
 
 ## MCP Tools
