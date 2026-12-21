@@ -81,6 +81,23 @@ export interface CheckBridgeTimelineInput {
   failOnEvictions?: boolean;
 }
 
+export type A11yFailOnImpact = 'minor' | 'moderate' | 'serious' | 'critical';
+export type A11yThemeMode = 'light' | 'dark';
+
+export interface CheckA11yInput {
+  baselinePath?: string;
+  currentPath?: string;
+  url?: string;
+  serveDir?: string;
+  routes?: string[];
+  themes?: A11yThemeMode[];
+  viewports?: string[];
+  tags?: string[];
+  failOn?: A11yFailOnImpact;
+  failOnExpiredWaivers?: boolean;
+  outPath?: string;
+}
+
 export interface BridgeTimelineErrorSummary {
   id: string;
   seq: number;
@@ -814,6 +831,295 @@ export async function handleCheckBridgeTimeline(
     missingChannels,
     violations,
     warnings,
+  };
+}
+
+function parseFallbackViewportSpecs(raw: readonly string[]): Array<{ name: string; width: number; height: number }> {
+  const presets: Record<string, { width: number; height: number }> = {
+    desktop: { width: 1280, height: 800 },
+    mobile: { width: 390, height: 844 },
+  };
+  const seen = new Set<string>();
+  const specs: Array<{ name: string; width: number; height: number }> = [];
+  for (const item of raw) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    let spec: { name: string; width: number; height: number };
+    if (lower === 'desktop' || lower === 'mobile') {
+      spec = { name: lower, ...presets[lower] };
+    } else {
+      const named = /^([a-z0-9_-]+)=(\d+)x(\d+)$/i.exec(trimmed);
+      const dims = /^(\d+)x(\d+)$/i.exec(trimmed);
+      if (named) {
+        spec = { name: named[1].toLowerCase(), width: Number.parseInt(named[2], 10), height: Number.parseInt(named[3], 10) };
+      } else if (dims) {
+        const width = Number.parseInt(dims[1], 10);
+        const height = Number.parseInt(dims[2], 10);
+        spec = { name: `${width}x${height}`, width, height };
+      } else {
+        throw new Error(`Invalid viewport "${trimmed}". Expected desktop, mobile, WxH (e.g. 1440x900), or name=WxH.`);
+      }
+      if (spec.width < 100 || spec.width > 8192 || spec.height < 100 || spec.height > 8192) {
+        throw new Error(`Viewport "${trimmed}" dimensions must be between 100 and 8192 pixels.`);
+      }
+    }
+    if (!seen.has(spec.name)) {
+      seen.add(spec.name);
+      specs.push(spec);
+    }
+  }
+  return specs;
+}
+
+export async function handleCheckA11y(
+  sandbox: WorkspaceSandbox,
+  input: CheckA11yInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const hasCurrentPath = input.currentPath !== undefined;
+  const hasScanInputs = input.url !== undefined || input.serveDir !== undefined;
+
+  if (hasCurrentPath && hasScanInputs) {
+    throw new Error('Specify either compare mode (baselinePath + currentPath) or scan mode (url / serveDir), not both.');
+  }
+  if (!hasCurrentPath && !hasScanInputs) {
+    if (input.baselinePath !== undefined) {
+      throw new Error('Compare mode requires both "baselinePath" and "currentPath" (or provide "url" / "serveDir" for scan mode).');
+    }
+    throw new Error('Provide either "baselinePath" + "currentPath" (compare mode) or "url" / "serveDir" (scan mode).');
+  }
+
+  if (hasCurrentPath) {
+    if (!input.baselinePath || !input.currentPath) {
+      throw new Error('Compare mode requires both "baselinePath" and "currentPath".');
+    }
+
+    const baselineFile = await readWorkspaceText(sandbox, input.baselinePath);
+    const currentFile = await readWorkspaceText(sandbox, input.currentPath);
+    const outPathAbs = input.outPath ? await sandbox.resolveOutput(input.outPath) : undefined;
+
+    if (outPathAbs) {
+      const ext = path.extname(outPathAbs).toLowerCase();
+      if (!['.json', '.md', '.markdown', '.html', '.htm'].includes(ext)) {
+        throw new Error(`Unsupported compare outPath extension "${ext || '(none)'}". Expected .json, .md, or .html.`);
+      }
+    }
+
+    const a11yGate = loaders.loadA11yGate
+      ? await loaders.loadA11yGate(sandbox.root)
+      : await loadOptionalPackage('@ihyeon/a11y-gate', sandbox.root, searchDirs);
+
+    const parseBaselineJson = a11yGate.parseBaselineJson as ((raw: string) => Record<string, unknown>) | undefined;
+    const parseReportJson = a11yGate.parseReportJson as ((raw: string) => Record<string, unknown>) | undefined;
+    const compareReports = a11yGate.compareReports as (
+      (baseline: Record<string, unknown> | null, current: Record<string, unknown>, opts?: Record<string, unknown>) => Record<string, unknown>
+    ) | undefined;
+
+    if (typeof parseBaselineJson !== 'function' || typeof parseReportJson !== 'function' || typeof compareReports !== 'function') {
+      throw new Error('@ihyeon/a11y-gate does not export parseBaselineJson(), parseReportJson(), and compareReports().');
+    }
+
+    const baseline = parseBaselineJson(baselineFile.content);
+    const current = parseReportJson(currentFile.content);
+    const comparison = compareReports(baseline, current, {
+      ...(input.failOn !== undefined ? { failOn: input.failOn } : {}),
+      ...(input.failOnExpiredWaivers !== undefined ? { failOnExpiredWaivers: input.failOnExpiredWaivers } : {}),
+    });
+
+    let savedOutPath: string | undefined;
+    if (outPathAbs) {
+      const ext = path.extname(outPathAbs).toLowerCase();
+      let rendered: string;
+      if (ext === '.md' || ext === '.markdown') {
+        const renderMarkdownReport = a11yGate.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
+        if (typeof renderMarkdownReport !== 'function') {
+          throw new Error('@ihyeon/a11y-gate does not export renderMarkdownReport().');
+        }
+        rendered = renderMarkdownReport(comparison);
+      } else if (ext === '.html' || ext === '.htm') {
+        const renderHtmlReport = a11yGate.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
+        if (typeof renderHtmlReport !== 'function') {
+          throw new Error('@ihyeon/a11y-gate does not export renderHtmlReport().');
+        }
+        rendered = renderHtmlReport(comparison);
+      } else {
+        rendered = `${JSON.stringify(comparison, null, 2)}\n`;
+      }
+      await mkdir(path.dirname(outPathAbs), { recursive: true });
+      await writeFile(outPathAbs, rendered, 'utf8');
+      savedOutPath = sandbox.toRelative(outPathAbs);
+    }
+
+    return {
+      mode: 'compare',
+      schemaVersion: comparison.schemaVersion,
+      passed: comparison.passed,
+      failOn: comparison.failOn,
+      failOnExpiredWaivers: comparison.failOnExpiredWaivers,
+      hasBaseline: comparison.hasBaseline,
+      baselinePath: sandbox.toRelative(baselineFile.resolved),
+      currentPath: sandbox.toRelative(currentFile.resolved),
+      ...(savedOutPath ? { outPath: savedOutPath } : {}),
+      origin: comparison.origin,
+      routes: comparison.routes,
+      themes: comparison.themes,
+      viewports: comparison.viewports,
+      tags: comparison.tags,
+      summary: comparison.summary,
+      newViolations: comparison.newViolations,
+      resolvedViolations: comparison.resolvedViolations,
+      persistedViolations: comparison.persistedViolations,
+      waivedViolations: comparison.waivedViolations,
+      expiredWaivers: comparison.expiredWaivers,
+    };
+  }
+
+  // Scan mode
+  if (input.url && input.serveDir) {
+    throw new Error('Specify either "url" or "serveDir" for scan mode, not both.');
+  }
+
+  let serveDirAbs: string | undefined;
+  if (input.serveDir) {
+    serveDirAbs = await sandbox.resolveExisting(input.serveDir);
+    const dirInfo = await lstat(serveDirAbs);
+    if (!dirInfo.isDirectory()) {
+      throw new Error(`Expected a directory for serveDir: ${input.serveDir}`);
+    }
+  }
+  if (input.url) {
+    let parsed: URL;
+    try {
+      parsed = new URL(input.url);
+    } catch {
+      throw new Error(`Invalid URL: ${input.url}`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`Unsupported URL protocol "${parsed.protocol}". Expected http: or https:.`);
+    }
+  }
+
+  const baselineFile = input.baselinePath ? await readWorkspaceText(sandbox, input.baselinePath) : undefined;
+  const outPathAbs = input.outPath ? await sandbox.resolveOutput(input.outPath) : undefined;
+  if (outPathAbs) {
+    const ext = path.extname(outPathAbs).toLowerCase();
+    if (!['.json', '.md', '.markdown', '.html', '.htm'].includes(ext)) {
+      throw new Error(`Unsupported scan outPath extension "${ext || '(none)'}". Expected .json, .md, or .html.`);
+    }
+  }
+
+  const a11yGate = loaders.loadA11yGate
+    ? await loaders.loadA11yGate(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/a11y-gate', sandbox.root, searchDirs);
+
+  const auditUrl = a11yGate.auditUrl as ((opts: Record<string, unknown>) => Promise<Record<string, unknown>>) | undefined;
+  if (typeof auditUrl !== 'function') {
+    throw new Error('@ihyeon/a11y-gate does not export auditUrl().');
+  }
+
+  let viewportSpecs: Array<{ name: string; width: number; height: number }> | undefined;
+  if (input.viewports && input.viewports.length > 0) {
+    const parseViewportSpecs = a11yGate.parseViewportSpecs as
+      | ((raw: string | readonly string[]) => Array<{ name: string; width: number; height: number }>)
+      | undefined;
+    viewportSpecs =
+      typeof parseViewportSpecs === 'function'
+        ? parseViewportSpecs(input.viewports)
+        : parseFallbackViewportSpecs(input.viewports);
+  }
+
+  const report = await auditUrl({
+    ...(input.url ? { url: input.url } : {}),
+    ...(serveDirAbs ? { serveDir: serveDirAbs } : {}),
+    ...(input.routes && input.routes.length > 0 ? { routes: input.routes } : {}),
+    ...(input.themes && input.themes.length > 0 ? { themes: input.themes } : {}),
+    ...(viewportSpecs ? { viewports: viewportSpecs } : {}),
+    ...(input.tags && input.tags.length > 0 ? { tags: input.tags } : {}),
+  });
+
+  const compareReports = a11yGate.compareReports as
+    | ((baseline: Record<string, unknown> | null, current: Record<string, unknown>, opts?: Record<string, unknown>) => Record<string, unknown>)
+    | undefined;
+  let comparison: Record<string, unknown> | undefined;
+
+  if (baselineFile) {
+    const parseBaselineJson = a11yGate.parseBaselineJson as ((raw: string) => Record<string, unknown>) | undefined;
+    if (typeof parseBaselineJson !== 'function' || typeof compareReports !== 'function') {
+      throw new Error('@ihyeon/a11y-gate does not export parseBaselineJson() and compareReports().');
+    }
+    const baseline = parseBaselineJson(baselineFile.content);
+    comparison = compareReports(baseline, report, {
+      ...(input.failOn !== undefined ? { failOn: input.failOn } : {}),
+      ...(input.failOnExpiredWaivers !== undefined ? { failOnExpiredWaivers: input.failOnExpiredWaivers } : {}),
+    });
+  } else if (typeof compareReports === 'function') {
+    comparison = compareReports(null, report, {
+      ...(input.failOn !== undefined ? { failOn: input.failOn } : {}),
+      ...(input.failOnExpiredWaivers !== undefined ? { failOnExpiredWaivers: input.failOnExpiredWaivers } : {}),
+    });
+  }
+
+  let savedOutPath: string | undefined;
+  if (outPathAbs) {
+    const ext = path.extname(outPathAbs).toLowerCase();
+    let rendered: string;
+    if (ext === '.md' || ext === '.markdown') {
+      const renderMarkdownReport = a11yGate.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
+      if (typeof renderMarkdownReport !== 'function') {
+        throw new Error('@ihyeon/a11y-gate does not export renderMarkdownReport().');
+      }
+      rendered = renderMarkdownReport(comparison ?? report);
+    } else if (ext === '.html' || ext === '.htm') {
+      const renderHtmlReport = a11yGate.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
+      if (typeof renderHtmlReport !== 'function') {
+        throw new Error('@ihyeon/a11y-gate does not export renderHtmlReport().');
+      }
+      rendered = renderHtmlReport(comparison ?? report);
+    } else {
+      rendered = `${JSON.stringify(report, null, 2)}\n`;
+    }
+    await mkdir(path.dirname(outPathAbs), { recursive: true });
+    await writeFile(outPathAbs, rendered, 'utf8');
+    savedOutPath = sandbox.toRelative(outPathAbs);
+  }
+
+  return {
+    mode: 'scan',
+    schemaVersion: report.schemaVersion,
+    ...(comparison ? { passed: comparison.passed } : {}),
+    origin: report.origin,
+    routes: report.routes,
+    themes: report.themes,
+    viewports: report.viewports,
+    tags: report.tags,
+    generatedAt: report.generatedAt,
+    axeVersion: report.axeVersion,
+    ...(report.browserVersion ? { browserVersion: report.browserVersion } : {}),
+    ...(serveDirAbs ? { serveDir: sandbox.toRelative(serveDirAbs) } : {}),
+    ...(baselineFile ? { baselinePath: sandbox.toRelative(baselineFile.resolved) } : {}),
+    ...(savedOutPath ? { outPath: savedOutPath } : {}),
+    summary: report.summary,
+    targets: report.targets,
+    violations: report.violations,
+    ...(comparison
+      ? {
+          comparison: {
+            schemaVersion: comparison.schemaVersion,
+            passed: comparison.passed,
+            failOn: comparison.failOn,
+            failOnExpiredWaivers: comparison.failOnExpiredWaivers,
+            hasBaseline: comparison.hasBaseline,
+            summary: comparison.summary,
+            newViolations: comparison.newViolations,
+            resolvedViolations: comparison.resolvedViolations,
+            persistedViolations: comparison.persistedViolations,
+            waivedViolations: comparison.waivedViolations,
+            expiredWaivers: comparison.expiredWaivers,
+          },
+        }
+      : {}),
   };
 }
 

@@ -19,7 +19,7 @@ function parseToolText(result) {
   return JSON.parse(first.text);
 }
 
-test('In-memory MCP server exposes 8 tools, workspace resource, sandboxing, and optional-peer errors', async () => {
+test('In-memory MCP server exposes 9 tools, workspace resource, sandboxing, and optional-peer errors', async () => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'qa-mcp-e2e-mem-'));
   try {
     const suite = {
@@ -61,6 +61,7 @@ test('In-memory MCP server exposes 8 tools, workspace resource, sandboxing, and 
       const names = tools.map(t => t.name).sort();
       assert.deepEqual(names, [
         'qa_analyze_errors',
+        'qa_check_a11y',
         'qa_check_bridge_timeline',
         'qa_compare_runs',
         'qa_measure_perf',
@@ -272,7 +273,7 @@ test('Real stdio MCP server subprocess handles handshake, tools, and resources o
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 8);
+      assert.equal(tools.length, 9);
 
       const res = await client.callTool({
         name: 'qa_validate_contract',

@@ -8,6 +8,8 @@ export type ContractKind =
   | 'perf-median/report-1'
   | 'perf-median/budget-1'
   | 'webview-bridge-mock/timeline-1'
+  | 'a11y-gate/report-1'
+  | 'a11y-gate/baseline-1'
   | 'unknown';
 
 export interface ContractIssue {
@@ -28,7 +30,13 @@ export interface ContractValidationResult {
 
 export interface PairValidationResult {
   valid: boolean;
-  pairKind: 'suite+report' | 'errors+reference' | 'errors+profile' | 'perf-report+budget' | 'unsupported';
+  pairKind:
+    | 'suite+report'
+    | 'errors+reference'
+    | 'errors+profile'
+    | 'perf-report+budget'
+    | 'a11y-report+baseline'
+    | 'unsupported';
   primary: ContractValidationResult;
   secondary: ContractValidationResult;
   crossErrors: ContractIssue[];
@@ -74,6 +82,44 @@ const PERF_BUDGET_SCORE_KEYS = new Set([
 const BRIDGE_DIRECTIONS = new Set(['web->native', 'native->web']);
 const BRIDGE_ADAPTERS = new Set(['ios-webkit', 'android-interface', 'rn-webview', 'native-reply']);
 const BRIDGE_STATUSES = new Set(['ok', 'error']);
+const A11Y_THEMES = new Set(['light', 'dark']);
+const A11Y_IMPACTS = new Set(['minor', 'moderate', 'serious', 'critical', 'unknown']);
+const ISO_DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function parseIsoExpirationMs(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const candidate = ISO_DATE_ONLY_RE.test(trimmed) ? `${trimmed}T23:59:59.999Z` : trimmed;
+  const parsed = Date.parse(candidate);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string');
+}
+
+function matchesA11yWaiver(
+  violation: Record<string, unknown>,
+  waiver: Record<string, unknown>,
+): boolean {
+  if (nonEmptyString(waiver.fingerprint) && violation.fingerprint !== waiver.fingerprint.trim()) {
+    return false;
+  }
+  if (nonEmptyString(waiver.ruleId) && violation.ruleId !== waiver.ruleId.trim()) {
+    return false;
+  }
+  if (nonEmptyString(waiver.route) && violation.route !== waiver.route.trim()) {
+    return false;
+  }
+  if (nonEmptyString(waiver.selector)) {
+    const needle = waiver.selector.trim();
+    const target = isStringArray(violation.target) ? violation.target : [];
+    const joined = target.join(' >> ');
+    const matched = target.some(sel => sel === needle || sel.includes(needle)) || joined.includes(needle);
+    if (!matched) return false;
+  }
+  return true;
+}
 
 function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -124,6 +170,8 @@ export function detectContractKind(value: unknown): ContractKind {
   if (sv === 'perf-median/report-1') return 'perf-median/report-1';
   if (sv === 'perf-median/budget-1') return 'perf-median/budget-1';
   if (sv === 'webview-bridge-mock/timeline-1') return 'webview-bridge-mock/timeline-1';
+  if (sv === 'a11y-gate/report-1') return 'a11y-gate/report-1';
+  if (sv === 'a11y-gate/baseline-1') return 'a11y-gate/baseline-1';
   if (sv === undefined && typeof value.project === 'string' && typeof value.eventId === 'string' && Object.keys(value).length <= 3) {
     return 'browser-error-log/reference';
   }
@@ -167,7 +215,7 @@ export function validateContractValue(value: unknown): ContractValidationResult 
       severity: 'error',
       path: '$.schemaVersion',
       message:
-        'Unrecognized @ihyeon contract. Expected schemaVersion 1 (events), error-to-test/profile-1, flow-qa/suite-1, flow-qa/report-1, flow-qa/journey-report-1, perf-median/report-1, perf-median/budget-1, webview-bridge-mock/timeline-1, or { project, eventId } reference.',
+        'Unrecognized @ihyeon contract. Expected schemaVersion 1 (events), error-to-test/profile-1, flow-qa/suite-1, flow-qa/report-1, flow-qa/journey-report-1, perf-median/report-1, perf-median/budget-1, webview-bridge-mock/timeline-1, a11y-gate/report-1, a11y-gate/baseline-1, or { project, eventId } reference.',
     });
     return { valid: false, kind: 'unknown', summary: 'Unknown contract format.', metadata: {}, errors, warnings };
   }
@@ -503,6 +551,233 @@ export function validateContractValue(value: unknown): ContractValidationResult 
     };
   }
 
+  if (kind === 'a11y-gate/report-1') {
+    if (!nonEmptyString(value.generatedAt)) {
+      errors.push({ severity: 'error', path: '$.generatedAt', message: 'generatedAt must be a non-empty string.' });
+    }
+    if (!nonEmptyString(value.origin)) {
+      errors.push({ severity: 'error', path: '$.origin', message: 'origin must be a non-empty string.' });
+    }
+
+    const targets = value.targets;
+    if (!Array.isArray(targets)) {
+      errors.push({ severity: 'error', path: '$.targets', message: 'targets must be an array.' });
+    } else {
+      if (targets.length === 0) {
+        warnings.push({ severity: 'warning', path: '$.targets', message: 'targets array is empty.' });
+      }
+      targets.forEach((t, idx) => {
+        const p = `$.targets[${idx}]`;
+        if (!isRecord(t)) {
+          errors.push({ severity: 'error', path: p, message: 'Each scan target must be an object.' });
+          return;
+        }
+        if (!nonEmptyString(t.route)) errors.push({ severity: 'error', path: `${p}.route`, message: 'route is required.' });
+        if (typeof t.theme !== 'string' || !A11Y_THEMES.has(t.theme)) {
+          errors.push({ severity: 'error', path: `${p}.theme`, message: 'theme must be "light" or "dark".' });
+        }
+        if (!nonEmptyString(t.viewport)) errors.push({ severity: 'error', path: `${p}.viewport`, message: 'viewport is required.' });
+        if (t.violationCount !== undefined && (!Number.isInteger(t.violationCount) || (t.violationCount as number) < 0)) {
+          errors.push({ severity: 'error', path: `${p}.violationCount`, message: 'violationCount must be a non-negative integer.' });
+        }
+      });
+    }
+
+    const violations = value.violations;
+    if (!Array.isArray(violations)) {
+      errors.push({ severity: 'error', path: '$.violations', message: 'violations must be an array.' });
+    } else {
+      violations.forEach((v, idx) => {
+        const p = `$.violations[${idx}]`;
+        if (!isRecord(v)) {
+          errors.push({ severity: 'error', path: p, message: 'Each violation must be an object.' });
+          return;
+        }
+        if (!nonEmptyString(v.fingerprint)) errors.push({ severity: 'error', path: `${p}.fingerprint`, message: 'fingerprint is required.' });
+        if (!nonEmptyString(v.route)) errors.push({ severity: 'error', path: `${p}.route`, message: 'route is required.' });
+        if (typeof v.theme !== 'string' || !A11Y_THEMES.has(v.theme)) {
+          errors.push({ severity: 'error', path: `${p}.theme`, message: 'theme must be "light" or "dark".' });
+        }
+        if (!nonEmptyString(v.viewport)) errors.push({ severity: 'error', path: `${p}.viewport`, message: 'viewport is required.' });
+        if (!nonEmptyString(v.ruleId)) errors.push({ severity: 'error', path: `${p}.ruleId`, message: 'ruleId is required.' });
+        if (typeof v.impact !== 'string' || !A11Y_IMPACTS.has(v.impact)) {
+          errors.push({
+            severity: 'error',
+            path: `${p}.impact`,
+            message: 'impact must be one of "minor", "moderate", "serious", "critical", or "unknown".',
+          });
+        }
+        if (!isStringArray(v.target)) {
+          errors.push({ severity: 'error', path: `${p}.target`, message: 'target must be an array of selector strings.' });
+        }
+      });
+    }
+
+    let totalViolations = Array.isArray(violations) ? violations.length : 0;
+    if (!isRecord(value.summary)) {
+      errors.push({ severity: 'error', path: '$.summary', message: 'summary object is required.' });
+    } else if (!Number.isInteger(value.summary.totalViolations) || (value.summary.totalViolations as number) < 0) {
+      errors.push({
+        severity: 'error',
+        path: '$.summary.totalViolations',
+        message: 'summary.totalViolations must be a non-negative integer.',
+      });
+    } else {
+      totalViolations = value.summary.totalViolations as number;
+      if (Array.isArray(violations) && totalViolations !== violations.length) {
+        warnings.push({
+          severity: 'warning',
+          path: '$.summary.totalViolations',
+          message: `summary.totalViolations (${totalViolations}) differs from violations.length (${violations.length}).`,
+        });
+      }
+    }
+
+    const targetCount = Array.isArray(targets) ? targets.length : 0;
+    const violationCount = Array.isArray(violations) ? violations.length : 0;
+    return {
+      valid: errors.length === 0,
+      kind,
+      summary:
+        errors.length === 0
+          ? `Valid a11y-gate report (${targetCount} targets, ${totalViolations} violations).`
+          : `Invalid a11y-gate report (${errors.length} errors).`,
+      metadata: {
+        origin: typeof value.origin === 'string' ? value.origin : '',
+        targetCount,
+        violationCount,
+        totalViolations,
+      },
+      errors,
+      warnings,
+      nextStep: 'Pair with an a11y-gate/baseline-1 file or run qa_check_a11y to evaluate regressions and waivers.',
+    };
+  }
+
+  if (kind === 'a11y-gate/baseline-1') {
+    if (!nonEmptyString(value.generatedAt)) {
+      errors.push({ severity: 'error', path: '$.generatedAt', message: 'generatedAt must be a non-empty string.' });
+    }
+
+    const baselineEntries = value.entries;
+    const seenFingerprints = new Set<string>();
+    if (!Array.isArray(baselineEntries)) {
+      errors.push({ severity: 'error', path: '$.entries', message: 'entries must be an array.' });
+    } else {
+      baselineEntries.forEach((entry, idx) => {
+        const p = `$.entries[${idx}]`;
+        if (!isRecord(entry)) {
+          errors.push({ severity: 'error', path: p, message: 'Each baseline entry must be an object.' });
+          return;
+        }
+        if (!nonEmptyString(entry.fingerprint)) {
+          errors.push({ severity: 'error', path: `${p}.fingerprint`, message: 'fingerprint is required.' });
+        } else if (seenFingerprints.has(entry.fingerprint)) {
+          warnings.push({
+            severity: 'warning',
+            path: `${p}.fingerprint`,
+            message: `Duplicate baseline fingerprint "${entry.fingerprint}".`,
+          });
+        } else {
+          seenFingerprints.add(entry.fingerprint);
+        }
+        if (!nonEmptyString(entry.route)) errors.push({ severity: 'error', path: `${p}.route`, message: 'route is required.' });
+        if (typeof entry.theme !== 'string' || !A11Y_THEMES.has(entry.theme)) {
+          errors.push({ severity: 'error', path: `${p}.theme`, message: 'theme must be "light" or "dark".' });
+        }
+        if (!nonEmptyString(entry.viewport)) errors.push({ severity: 'error', path: `${p}.viewport`, message: 'viewport is required.' });
+        if (!nonEmptyString(entry.ruleId)) errors.push({ severity: 'error', path: `${p}.ruleId`, message: 'ruleId is required.' });
+        if (typeof entry.impact !== 'string' || !A11Y_IMPACTS.has(entry.impact)) {
+          errors.push({
+            severity: 'error',
+            path: `${p}.impact`,
+            message: 'impact must be one of "minor", "moderate", "serious", "critical", or "unknown".',
+          });
+        }
+        if (!isStringArray(entry.target)) {
+          errors.push({ severity: 'error', path: `${p}.target`, message: 'target must be an array of selector strings.' });
+        }
+      });
+    }
+
+    let waiverCount = 0;
+    let expiredWaiverCount = 0;
+    const nowMs = Date.now();
+    if (value.waivers !== undefined) {
+      if (!Array.isArray(value.waivers)) {
+        errors.push({ severity: 'error', path: '$.waivers', message: 'waivers must be an array when provided.' });
+      } else {
+        waiverCount = value.waivers.length;
+        value.waivers.forEach((waiver, idx) => {
+          const p = `$.waivers[${idx}]`;
+          if (!isRecord(waiver)) {
+            errors.push({ severity: 'error', path: p, message: 'Each waiver must be an object.' });
+            return;
+          }
+          if (!nonEmptyString(waiver.reason)) {
+            errors.push({ severity: 'error', path: `${p}.reason`, message: 'reason must be a non-empty string.' });
+          }
+          const hasMatcher =
+            nonEmptyString(waiver.fingerprint) ||
+            nonEmptyString(waiver.ruleId) ||
+            nonEmptyString(waiver.route) ||
+            nonEmptyString(waiver.selector);
+          if (!hasMatcher) {
+            errors.push({
+              severity: 'error',
+              path: p,
+              message: 'Waiver must specify at least one matcher (fingerprint, ruleId, route, or selector).',
+            });
+          }
+          if (waiver.expiresAt !== undefined) {
+            if (!nonEmptyString(waiver.expiresAt)) {
+              errors.push({
+                severity: 'error',
+                path: `${p}.expiresAt`,
+                message: 'expiresAt must be a non-empty ISO date string.',
+              });
+            } else {
+              const expiresMs = parseIsoExpirationMs(waiver.expiresAt);
+              if (expiresMs === null) {
+                errors.push({
+                  severity: 'error',
+                  path: `${p}.expiresAt`,
+                  message: `Invalid ISO date "${waiver.expiresAt}" for expiresAt.`,
+                });
+              } else if (expiresMs < nowMs) {
+                expiredWaiverCount++;
+                const label = nonEmptyString(waiver.id) ? ` "${waiver.id}"` : '';
+                warnings.push({
+                  severity: 'warning',
+                  path: `${p}.expiresAt`,
+                  message: `Waiver${label} expired at ${waiver.expiresAt}.`,
+                });
+              }
+            }
+          }
+        });
+      }
+    }
+
+    const entryCount = Array.isArray(baselineEntries) ? baselineEntries.length : 0;
+    return {
+      valid: errors.length === 0,
+      kind,
+      summary:
+        errors.length === 0
+          ? `Valid a11y-gate baseline (${entryCount} entries, ${waiverCount} waivers${expiredWaiverCount > 0 ? `, ${expiredWaiverCount} expired` : ''}).`
+          : `Invalid a11y-gate baseline (${errors.length} errors).`,
+      metadata: {
+        entryCount,
+        waiverCount,
+        expiredWaiverCount,
+      },
+      errors,
+      warnings,
+      nextStep: 'Pair with an a11y-gate/report-1 file or pass as baselinePath to qa_check_a11y.',
+    };
+  }
+
   // webview-bridge-mock/timeline-1
   if (!nonEmptyString(value.exportedAt)) {
     errors.push({ severity: 'error', path: '$.exportedAt', message: 'exportedAt must be a non-empty string.' });
@@ -765,6 +1040,101 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
         : crossErrors.length > 0
           ? `Performance report violated ${crossErrors.length} budget threshold(s).`
           : 'perf-median report + budget validation failed.',
+    };
+  }
+
+  if (kinds.has('a11y-gate/report-1') && kinds.has('a11y-gate/baseline-1')) {
+    const reportObj = (primary.kind === 'a11y-gate/report-1' ? pParsed.value : sParsed.value) as Record<string, unknown>;
+    const baselineObj = (primary.kind === 'a11y-gate/baseline-1' ? pParsed.value : sParsed.value) as Record<string, unknown>;
+
+    const rawViolations = Array.isArray(reportObj.violations) ? reportObj.violations.filter(isRecord) : [];
+    const dedupedViolations: Record<string, unknown>[] = [];
+    const currentFingerprints = new Set<string>();
+    for (const v of rawViolations) {
+      const fp = nonEmptyString(v.fingerprint) ? v.fingerprint : '';
+      if (!fp || currentFingerprints.has(fp)) continue;
+      currentFingerprints.add(fp);
+      dedupedViolations.push(v);
+    }
+
+    const rawEntries = Array.isArray(baselineObj.entries) ? baselineObj.entries.filter(isRecord) : [];
+    const baselineFingerprints = new Set<string>();
+    for (const e of rawEntries) {
+      if (nonEmptyString(e.fingerprint)) {
+        baselineFingerprints.add(e.fingerprint);
+      }
+    }
+
+    const rawWaivers = Array.isArray(baselineObj.waivers) ? baselineObj.waivers : [];
+    const activeWaivers: Record<string, unknown>[] = [];
+    const nowMs = Date.now();
+    let expiredWaiverCount = 0;
+
+    rawWaivers.forEach((waiver, idx) => {
+      if (!isRecord(waiver)) return;
+      if (nonEmptyString(waiver.expiresAt)) {
+        const expiresMs = parseIsoExpirationMs(waiver.expiresAt);
+        if (expiresMs !== null && expiresMs < nowMs) {
+          expiredWaiverCount++;
+          const label = nonEmptyString(waiver.id) ? ` "${waiver.id}"` : '';
+          crossErrors.push({
+            severity: 'error',
+            path: `$.waivers[${idx}].expiresAt`,
+            message: `Waiver${label} expired at ${waiver.expiresAt} (reason: ${String(waiver.reason ?? 'unspecified')}).`,
+          });
+          return;
+        }
+      }
+      activeWaivers.push(waiver);
+    });
+
+    let newCount = 0;
+    let persistedCount = 0;
+    let waivedCount = 0;
+    for (const v of dedupedViolations) {
+      const fp = String(v.fingerprint);
+      const isWaived = activeWaivers.some(w => matchesA11yWaiver(v, w));
+      if (isWaived) {
+        waivedCount++;
+        continue;
+      }
+      if (baselineFingerprints.has(fp)) {
+        persistedCount++;
+      } else {
+        newCount++;
+        crossErrors.push({
+          severity: 'error',
+          path: `$.violations[${fp}]`,
+          message: `New accessibility violation (${String(v.impact ?? 'unknown')} ${String(v.ruleId ?? 'unknown')} on ${String(v.route ?? '/')} [${String(v.theme ?? '?')}/${String(v.viewport ?? '?')}], fingerprint ${fp}).`,
+        });
+      }
+    }
+
+    let resolvedCount = 0;
+    for (const fp of baselineFingerprints) {
+      if (!currentFingerprints.has(fp)) {
+        resolvedCount++;
+      }
+    }
+
+    const valid = primary.valid && secondary.valid && crossErrors.length === 0;
+    const countParts = [
+      `${newCount} new`,
+      `${persistedCount} persisted`,
+      `${resolvedCount} resolved`,
+      ...(waivedCount > 0 ? [`${waivedCount} waived`] : []),
+      ...(expiredWaiverCount > 0 ? [`${expiredWaiverCount} expired waiver(s)`] : []),
+    ];
+    return {
+      valid,
+      pairKind: 'a11y-report+baseline',
+      primary,
+      secondary,
+      crossErrors,
+      crossWarnings,
+      summary: valid
+        ? `Accessibility report matches baseline (${countParts.join(', ')}).`
+        : `Accessibility report vs baseline check failed (${countParts.join(', ')}).`,
     };
   }
 

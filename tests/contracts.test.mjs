@@ -188,7 +188,72 @@ const validBridgeTimeline = {
   ],
 };
 
-test('validates all 9 supported @ihyeon JSON contract types', () => {
+const validA11yReport = {
+  schemaVersion: 'a11y-gate/report-1',
+  generatedAt: '2026-12-21T00:00:00Z',
+  toolVersion: '0.1.0',
+  origin: 'http://127.0.0.1:4173',
+  routes: ['/'],
+  themes: ['light'],
+  viewports: [{ name: 'desktop', width: 1280, height: 800 }],
+  tags: ['wcag2a', 'wcag2aa'],
+  axeVersion: '4.14.1',
+  targets: [
+    {
+      route: '/',
+      url: 'http://127.0.0.1:4173/',
+      theme: 'light',
+      viewport: 'desktop',
+      width: 1280,
+      height: 800,
+      violationCount: 1,
+      passesCount: 12,
+      incompleteCount: 0,
+      durationMs: 42,
+    },
+  ],
+  summary: {
+    totalTargets: 1,
+    totalViolations: 1,
+    byImpact: { critical: 0, serious: 1, moderate: 0, minor: 0, unknown: 0 },
+    byTheme: { light: 1, dark: 0 },
+  },
+  violations: [
+    {
+      fingerprint: '1111222233334444',
+      route: '/',
+      theme: 'light',
+      viewport: 'desktop',
+      ruleId: 'color-contrast',
+      impact: 'serious',
+      description: 'Insufficient contrast',
+      help: 'Elements must have sufficient color contrast',
+      helpUrl: 'https://dequeuniversity.com/rules/axe/4.10/color-contrast',
+      tags: ['wcag2aa'],
+      target: ['#cta'],
+      htmlSnippet: '<button id="cta">Buy</button>',
+      failureSummary: 'Fix color contrast',
+    },
+  ],
+};
+
+const validA11yBaseline = {
+  schemaVersion: 'a11y-gate/baseline-1',
+  generatedAt: '2026-12-21T00:00:00Z',
+  entries: [
+    {
+      fingerprint: '1111222233334444',
+      route: '/',
+      theme: 'light',
+      viewport: 'desktop',
+      ruleId: 'color-contrast',
+      impact: 'serious',
+      target: ['#cta'],
+    },
+  ],
+};
+
+test('validates all 11 supported @ihyeon JSON contract types', () => {
   const fixtures = [
     ['browser-error-log/v1', validErrorExport],
     ['browser-error-log/reference', validReference],
@@ -199,6 +264,8 @@ test('validates all 9 supported @ihyeon JSON contract types', () => {
     ['perf-median/report-1', validPerfReport],
     ['perf-median/budget-1', validPerfBudget],
     ['webview-bridge-mock/timeline-1', validBridgeTimeline],
+    ['a11y-gate/report-1', validA11yReport],
+    ['a11y-gate/baseline-1', validA11yBaseline],
   ];
 
   for (const [expectedKind, payload] of fixtures) {

@@ -23,7 +23,7 @@ Usage:
   qa-mcp --help | -h                                 Print this help text
 
 Tools exposed over MCP:
-  qa_validate_contract     Validate 9 @ihyeon JSON schemas or 4 cross-contract pairs (0 optional deps)
+  qa_validate_contract     Validate 11 @ihyeon JSON schemas or 5 cross-contract pairs (0 optional deps)
   qa_check_bridge_timeline Check WebView bridge timeline channels, latency, errors & evictions (0 optional deps)
   qa_analyze_errors        Group errors & draft candidates via @ihyeon/error-to-test
   qa_trace_error           Trace { project, eventId } in a verified analysis directory
@@ -31,6 +31,7 @@ Tools exposed over MCP:
   qa_compare_runs          Compare two saved Flow QA runs with step-level diff evidence
   qa_record_replay         Record a saved Flow QA run to MP4 or FFmpeg-free WebM via @ihyeon/demo-video
   qa_measure_perf          Measure Lighthouse medians or compare perf reports/budgets via @ihyeon/perf-median
+  qa_check_a11y            Scan WCAG 2.0/2.1 A/AA accessibility or compare against a baseline via @ihyeon/a11y-gate
 
 Resource exposed:
   qa://workspace/runs    Read-only JSON list of saved runs in <workspace>/.flowqa/runs

@@ -1,13 +1,13 @@
 # @ihyeon/qa-mcp
 
-Local-first [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server exposing the `@ihyeon` QA ecosystem (`browser-error-log`, `error-to-test`, `flow-qa`, `demo-video`, `perf-median`, `webview-bridge-mock`) to AI coding agents with strict workspace sandboxing and optional peer adapters.
+Local-first [Model Context Protocol (MCP)](https://modelcontextprotocol.io) server exposing the `@ihyeon` QA ecosystem (`browser-error-log`, `error-to-test`, `flow-qa`, `demo-video`, `perf-median`, `webview-bridge-mock`, `a11y-gate`) to AI coding agents with strict workspace sandboxing and optional peer adapters.
 
 > 한국어 문서는 [README.ko.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.ko.md)를 참고하세요.
 
 ## Why `@ihyeon/qa-mcp`?
 
-- **Minimal runtime footprint:** Only `@modelcontextprotocol/sdk` and `zod` are installed by default. All six `@ihyeon/*` QA packages are optional `peerDependencies` resolved lazily from your workspace.
-- **Zero-dependency built-in QA tools:** `qa_validate_contract` validates 9 `@ihyeon` JSON schemas and 4 cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`), and `qa_check_bridge_timeline` inspects WebView bridge timelines with zero optional peers installed.
+- **Minimal runtime footprint:** Only `@modelcontextprotocol/sdk` and `zod` are installed by default. All seven `@ihyeon/*` QA packages are optional `peerDependencies` resolved lazily from your workspace.
+- **Zero-dependency built-in QA tools:** `qa_validate_contract` validates 11 `@ihyeon` JSON schemas and 5 cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`, `a11y-report+baseline`), and `qa_check_bridge_timeline` inspects WebView bridge timelines with zero optional peers installed.
 - **Workspace-sandboxed by default:** All input/output paths are verified lexically and via `realpath` against `--workspace` (blocks `../` traversal, external absolute paths, null bytes, and symlink escapes).
 - **Review gate preserved:** `qa_analyze_errors` never bypasses `@ihyeon/error-to-test`'s human review gate.
 - **Dual ESM + CommonJS + TypeScript declarations:** Works in ESM, CommonJS, Node 22/24/26, npm, and strict isolated `pnpm`.
@@ -41,14 +41,14 @@ npx -y @ihyeon/qa-mcp init-config --client antigravity --workspace /path/to/your
 Install only the optional `@ihyeon/*` peer packages you want to call from your workspace:
 
 ```bash
-npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/perf-median @ihyeon/webview-bridge-mock
+npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/perf-median @ihyeon/webview-bridge-mock @ihyeon/a11y-gate
 ```
 
 ## MCP Tools & Resource
 
 | Name | Type | Optional Peer Required | Purpose |
 |---|---|---|---|
-| `qa_validate_contract` | Tool | None (built-in) | Validate 9 `@ihyeon` JSON contracts or 4 cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`) |
+| `qa_validate_contract` | Tool | None (built-in) | Validate 11 `@ihyeon` JSON contracts or 5 cross-contract pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`, `a11y-report+baseline`) |
 | `qa_check_bridge_timeline` | Tool | None (built-in) | Validate and inspect `webview-bridge-mock/timeline-1` exports (per-adapter/channel counts, bridge errors, latency, missing channels, evictions) |
 | `qa_analyze_errors` | Tool | `@ihyeon/error-to-test` | Group browser errors and draft traceable regression test candidates (preserves human review gate) |
 | `qa_trace_error` | Tool | `@ihyeon/error-to-test` | Trace `{ project, eventId }` inside a verified analysis bundle |
@@ -56,6 +56,7 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 | `qa_compare_runs` | Tool | `@ihyeon/flow-qa` | Compare two saved Flow QA runs with case transitions and per-step diff evidence |
 | `qa_record_replay` | Tool | `@ihyeon/demo-video` | Record a saved Flow QA run to MP4 or FFmpeg-free WebM (`dryRun`, `lang: "en" \| "ko"`) |
 | `qa_measure_perf` | Tool | `@ihyeon/perf-median` | Measure multi-run Lighthouse medians (`url` / `serveDir`) or compare two `perf-median/report-1` files with optional budget and `.md`/`.html`/`.json` output |
+| `qa_check_a11y` | Tool | `@ihyeon/a11y-gate` | Scan WCAG 2.0/2.1 A/AA accessibility (`url` / `serveDir`, Light/Dark, Desktop/Mobile) or compare `a11y-gate/report-1` against `a11y-gate/baseline-1` with waiver expiry checks and `.json`/`.md`/`.html` output |
 | `qa://workspace/runs` | Resource | None (built-in) | Read-only JSON inventory of saved runs in `<workspace>/.flowqa/runs` |
 
 ## Programmatic API

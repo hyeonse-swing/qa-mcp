@@ -47,6 +47,7 @@ test('CLI prints version and help', async () => {
   assert.match(help.stdout, /qa_validate_contract/);
   assert.match(help.stdout, /qa_measure_perf/);
   assert.match(help.stdout, /qa_check_bridge_timeline/);
+  assert.match(help.stdout, /qa_check_a11y/);
 });
 
 test('CLI doctor reports workspace validity and optional package status', async () => {
@@ -59,10 +60,11 @@ test('CLI doctor reports workspace validity and optional package status', async 
     assert.equal(parsed.version, PACKAGE_VERSION);
     assert.equal(parsed.workspaceValid, true);
     assert.deepEqual(parsed.builtInTools, ['qa_validate_contract', 'qa_check_bridge_timeline']);
-    assert.equal(parsed.optionalPackages.length, 6);
+    assert.equal(parsed.optionalPackages.length, 7);
     const peerNames = parsed.optionalPackages.map(p => p.packageName);
     assert.ok(peerNames.includes('@ihyeon/perf-median'));
     assert.ok(peerNames.includes('@ihyeon/webview-bridge-mock'));
+    assert.ok(peerNames.includes('@ihyeon/a11y-gate'));
 
     const textRes = await runCli(['doctor', '--workspace', tmp]);
     assert.equal(textRes.code, 0);

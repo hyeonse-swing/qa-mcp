@@ -1,15 +1,15 @@
-# @ihyeon/qa-mcp
+# @ihyeon/qa-mcp (v0.3.0)
 
 Local-first Model Context Protocol (MCP) stdio server exposing the @ihyeon QA ecosystem with strict workspace sandboxing and optional peer adapters.
 
 ## CLI Commands
 - `qa-mcp [--workspace <dir>]` — Start stdio MCP server bound to `<dir>` (defaults to `process.cwd()`).
-- `qa-mcp doctor [--workspace <dir>] [--json]` — Inspect Node version, workspace validity, and optional `@ihyeon/*` peer packages.
+- `qa-mcp doctor [--workspace <dir>] [--json]` — Inspect Node version, workspace validity, and 7 optional `@ihyeon/*` peer packages.
 - `qa-mcp init-config [--client claude-desktop|claude-code|cursor|codex|vscode|antigravity|claude|generic] [--workspace <dir>]` — Print MCP client configuration snippet.
 - `qa-mcp --version` / `qa-mcp --help`
 
 ## MCP Tools
-1. `qa_validate_contract` (built-in, 0 optional peers): Validate 9 schemas (`browser-error-log/v1`, `browser-error-log/reference`, `error-to-test/profile-1`, `flow-qa/suite-1`, `flow-qa/report-1`, `flow-qa/journey-report-1`, `perf-median/report-1`, `perf-median/budget-1`, `webview-bridge-mock/timeline-1`) or 4 pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`).
+1. `qa_validate_contract` (built-in, 0 optional peers): Validate 11 schemas (`browser-error-log/v1`, `browser-error-log/reference`, `error-to-test/profile-1`, `flow-qa/suite-1`, `flow-qa/report-1`, `flow-qa/journey-report-1`, `perf-median/report-1`, `perf-median/budget-1`, `webview-bridge-mock/timeline-1`, `a11y-gate/report-1`, `a11y-gate/baseline-1`) or 5 pairs (`suite+report`, `errors+reference`, `errors+profile`, `perf-report+budget`, `a11y-report+baseline`).
 2. `qa_check_bridge_timeline` (built-in, 0 optional peers): Inspect `webview-bridge-mock/timeline-1` JSON for adapter/channel counts, bridge errors, latency limits, missing expected channels, and evictions.
 3. `qa_analyze_errors` (`@ihyeon/error-to-test`): Group errors and write unreviewed analysis bundles (never bypasses human review).
 4. `qa_trace_error` (`@ihyeon/error-to-test`): Trace `eventId` (+ optional `project`, `targetFingerprint`) in a verified analysis directory.
@@ -17,9 +17,10 @@ Local-first Model Context Protocol (MCP) stdio server exposing the @ihyeon QA ec
 6. `qa_compare_runs` (`@ihyeon/flow-qa`): Compare two saved Flow QA run directories with step-level diff evidence.
 7. `qa_record_replay` (`@ihyeon/demo-video`): Record a saved Flow QA run into MP4 or FFmpeg-free WebM (`format`, `lang`, `dryRun`).
 8. `qa_measure_perf` (`@ihyeon/perf-median`): Measure Lighthouse medians (`url` / `serveDir`) or compare two `perf-median/report-1` files with optional budget and `.md`/`.html`/`.json` output.
+9. `qa_check_a11y` (`@ihyeon/a11y-gate`): Scan WCAG 2.0/2.1 A/AA accessibility (`url` / `serveDir`, light/dark themes, desktop/mobile viewports) or compare `a11y-gate/report-1` against `a11y-gate/baseline-1` with waiver expiry checks and `.json`/`.md`/`.html` output.
 
 ## MCP Resource
 - `qa://workspace/runs`: Read-only JSON inventory of `<workspace>/.flowqa/runs`.
 
 ## Programmatic Exports (ESM & CJS)
-`createQaMcpServer`, `createWorkspaceSandbox`, `SandboxError`, `safeChildEnv`, `validateContractJson`, `validateContractPairJson`, `validateContractValue`, `detectContractKind`, `inspectOptionalTools`, `loadOptionalPackage`, `resolveOptionalPackagePath`, `OptionalPackageMissingError`, `buildClientConfigSnippet`, `PACKAGE_VERSION`, `handleValidateContract`, `handleAnalyzeErrors`, `handleTraceError`, `handleRunFlow`, `handleCompareRuns`, `handleRecordReplay`, `handleMeasurePerf`, `handleCheckBridgeTimeline`, and `handleListWorkspaceRuns`.
+`createQaMcpServer`, `createWorkspaceSandbox`, `SandboxError`, `safeChildEnv`, `validateContractJson`, `validateContractPairJson`, `validateContractValue`, `detectContractKind`, `inspectOptionalTools`, `loadOptionalPackage`, `resolveOptionalPackagePath`, `OptionalPackageMissingError`, `buildClientConfigSnippet`, `PACKAGE_VERSION`, `handleValidateContract`, `handleAnalyzeErrors`, `handleTraceError`, `handleRunFlow`, `handleCompareRuns`, `handleRecordReplay`, `handleMeasurePerf`, `handleCheckBridgeTimeline`, `handleCheckA11y`, and `handleListWorkspaceRuns`.

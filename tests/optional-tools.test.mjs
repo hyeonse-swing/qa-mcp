@@ -24,7 +24,7 @@ test('missing optional peer throws OptionalPackageMissingError with install hint
     );
 
     const status = inspectOptionalTools(dir);
-    assert.equal(status.length, 6);
+    assert.equal(status.length, 7);
     assert.ok(status.every(item => item.installed === false));
   } finally {
     await rm(dir, { recursive: true, force: true });

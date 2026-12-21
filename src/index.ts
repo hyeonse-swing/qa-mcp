@@ -40,6 +40,7 @@ export {
 } from './core/contracts.js';
 export {
   handleAnalyzeErrors,
+  handleCheckA11y,
   handleCheckBridgeTimeline,
   handleCompareRuns,
   handleListWorkspaceRuns,
@@ -48,10 +49,13 @@ export {
   handleRunFlow,
   handleTraceError,
   handleValidateContract,
+  type A11yFailOnImpact,
+  type A11yThemeMode,
   type AnalyzeErrorsInput,
   type BridgeTimelineCheckResult,
   type BridgeTimelineErrorSummary,
   type BridgeTimelineViolation,
+  type CheckA11yInput,
   type CheckBridgeTimelineInput,
   type CompareRunsInput,
   type MeasurePerfInput,

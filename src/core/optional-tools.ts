@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export type OptionalPeerName =
+  | '@ihyeon/a11y-gate'
   | '@ihyeon/error-to-test'
   | '@ihyeon/flow-qa'
   | '@ihyeon/demo-video'
@@ -27,6 +28,7 @@ export class OptionalPackageMissingError extends Error {
 }
 
 export interface OptionalToolLoaders {
+  loadA11yGate?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
   loadErrorToTest?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
   loadFlowQa?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
   loadDemoVideo?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
@@ -128,6 +130,7 @@ export const ALL_OPTIONAL_PEERS: readonly OptionalPeerName[] = [
   '@ihyeon/demo-video',
   '@ihyeon/perf-median',
   '@ihyeon/webview-bridge-mock',
+  '@ihyeon/a11y-gate',
 ];
 
 export function inspectOptionalTools(

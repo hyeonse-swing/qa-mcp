@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   handleAnalyzeErrors,
+  handleCheckA11y,
   handleCheckBridgeTimeline,
   handleCompareRuns,
   handleListWorkspaceRuns,
@@ -58,12 +59,12 @@ export async function createQaMcpServer(
 
   const server = new McpServer({
     name: '@ihyeon/qa-mcp',
-    version: options.version ?? '0.2.0',
+    version: options.version ?? '0.3.0',
   });
 
   server.tool(
     'qa_validate_contract',
-    'Validate 9 @ihyeon JSON contracts (Browser Error Log v1 export, event reference, Error to Test profile-1, Flow QA suite-1, report-1, journey-report-1, perf-median report-1 & budget-1, webview-bridge-mock timeline-1) or cross-contract pairs (suite+report, errors+reference, errors+profile, perf-report+budget) locally with zero optional peer dependencies.',
+    'Validate 11 @ihyeon JSON contracts (Browser Error Log v1 export, event reference, Error to Test profile-1, Flow QA suite-1, report-1, journey-report-1, perf-median report-1 & budget-1, webview-bridge-mock timeline-1, a11y-gate report-1 & baseline-1) or cross-contract pairs (suite+report, errors+reference, errors+profile, perf-report+budget, a11y-report+baseline) locally with zero optional peer dependencies.',
     {
       json: z.string().optional().describe('Inline JSON content to validate.'),
       filePath: z.string().optional().describe('Workspace-relative path to a JSON file.'),
@@ -219,6 +220,32 @@ export async function createQaMcpServer(
     async args => {
       try {
         const result = await handleCheckBridgeTimeline(sandbox, args);
+        return formatToolSuccess(result);
+      } catch (error) {
+        return formatToolError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'qa_check_a11y',
+    'Scan WCAG 2.0/2.1 A/AA accessibility across light/dark themes and desktop/mobile viewports (url / serveDir) or compare an a11y-gate/report-1 against an a11y-gate/baseline-1 (with waiver expiration checks and .json/.md/.html output) using @ihyeon/a11y-gate.',
+    {
+      baselinePath: z.string().optional().describe('Workspace-relative path to an a11y-gate/baseline-1 JSON file (required in compare mode; optional in scan mode).'),
+      currentPath: z.string().optional().describe('Workspace-relative path to an a11y-gate/report-1 JSON file (compare mode).'),
+      url: z.string().optional().describe('Target HTTP/HTTPS URL to audit via Playwright + axe-core (scan mode).'),
+      serveDir: z.string().optional().describe('Workspace-relative static directory to serve and audit (scan mode).'),
+      routes: z.array(z.string().min(1)).optional().describe('Optional list of routes to scan (e.g. ["/", "/about"]).'),
+      themes: z.array(z.enum(['light', 'dark'])).optional().describe('Optional color schemes to scan (default: ["light", "dark"]).'),
+      viewports: z.array(z.string().min(1)).optional().describe('Optional viewports to scan (e.g. ["desktop", "mobile", "1440x900"]).'),
+      tags: z.array(z.string().min(1)).optional().describe('Optional WCAG/axe tags (default: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).'),
+      failOn: z.enum(['minor', 'moderate', 'serious', 'critical']).optional().describe('Minimum new violation impact severity to fail the gate (default: "minor").'),
+      failOnExpiredWaivers: z.boolean().optional().describe('Fail comparison when any baseline waiver is expired (default: true).'),
+      outPath: z.string().optional().describe('Optional workspace-relative output path (.json, .md, or .html).'),
+    },
+    async args => {
+      try {
+        const result = await handleCheckA11y(sandbox, args, loaders, searchDirs);
         return formatToolSuccess(result);
       } catch (error) {
         return formatToolError(error);
