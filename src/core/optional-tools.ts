@@ -7,7 +7,9 @@ export type OptionalPeerName =
   | '@ihyeon/error-to-test'
   | '@ihyeon/flow-qa'
   | '@ihyeon/demo-video'
-  | '@ihyeon/browser-error-log-protocol';
+  | '@ihyeon/browser-error-log-protocol'
+  | '@ihyeon/perf-median'
+  | '@ihyeon/webview-bridge-mock';
 
 export class OptionalPackageMissingError extends Error {
   readonly packageName: OptionalPeerName;
@@ -29,6 +31,8 @@ export interface OptionalToolLoaders {
   loadFlowQa?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
   loadDemoVideo?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
   loadProtocol?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
+  loadPerfMedian?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
+  loadWebviewBridgeMock?: (workspaceRoot: string) => Promise<Record<string, unknown>>;
 }
 
 export interface OptionalToolStatus {
@@ -122,6 +126,8 @@ export const ALL_OPTIONAL_PEERS: readonly OptionalPeerName[] = [
   '@ihyeon/error-to-test',
   '@ihyeon/flow-qa',
   '@ihyeon/demo-video',
+  '@ihyeon/perf-median',
+  '@ihyeon/webview-bridge-mock',
 ];
 
 export function inspectOptionalTools(

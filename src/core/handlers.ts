@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   validateContractJson,
@@ -56,6 +56,69 @@ export interface RecordReplayInput {
   format?: 'mp4' | 'webm';
   lang?: 'en' | 'ko';
   dryRun?: boolean;
+}
+
+export interface MeasurePerfInput {
+  baselinePath?: string;
+  currentPath?: string;
+  budgetPath?: string;
+  failOnEnvMismatch?: boolean;
+  url?: string;
+  serveDir?: string;
+  routePath?: string;
+  runs?: number;
+  warmup?: number;
+  preset?: 'mobile' | 'desktop';
+  outPath?: string;
+}
+
+export interface CheckBridgeTimelineInput {
+  filePath?: string;
+  json?: string;
+  expectedChannels?: string[];
+  maxLatencyMs?: number;
+  failOnErrors?: boolean;
+  failOnEvictions?: boolean;
+}
+
+export interface BridgeTimelineErrorSummary {
+  id: string;
+  seq: number;
+  timestamp: string;
+  adapter: string;
+  direction: string;
+  channel: string;
+  error?: string;
+}
+
+export interface BridgeTimelineViolation {
+  code: 'SCHEMA_INVALID' | 'BRIDGE_ERROR' | 'MISSING_CHANNEL' | 'LATENCY_EXCEEDED' | 'TIMELINE_EVICTED';
+  message: string;
+  channel?: string;
+  entryId?: string;
+  actual?: number;
+  limit?: number;
+}
+
+export interface BridgeTimelineCheckResult {
+  passed: boolean;
+  filePath?: string;
+  schemaVersion: string;
+  activeScenario: string | null;
+  totalEntries: number;
+  totalRecorded: number;
+  evictedCount: number;
+  byAdapter: Record<string, number>;
+  byChannel: Record<string, number>;
+  latency: {
+    measuredCount: number;
+    maxMs: number | null;
+    avgMs: number | null;
+  };
+  errors: BridgeTimelineErrorSummary[];
+  missingChannels: string[];
+  violations: BridgeTimelineViolation[];
+  warnings: string[];
 }
 
 export interface WorkspaceRunSummary {
@@ -428,6 +491,329 @@ export async function handleRecordReplay(
     ...res,
     runDir: sandbox.toRelative(runDirAbs),
     outPath: sandbox.toRelative(outPathAbs),
+  };
+}
+
+export async function handleMeasurePerf(
+  sandbox: WorkspaceSandbox,
+  input: MeasurePerfInput,
+  loaders: OptionalToolLoaders = {},
+  searchDirs: readonly string[] = [],
+): Promise<Record<string, unknown>> {
+  const hasCompareInputs = input.baselinePath !== undefined || input.currentPath !== undefined;
+  const hasMeasureInputs = input.url !== undefined || input.serveDir !== undefined;
+
+  if (hasCompareInputs && hasMeasureInputs) {
+    throw new Error('Specify either compare mode (baselinePath + currentPath) or measure mode (url / serveDir), not both.');
+  }
+  if (!hasCompareInputs && !hasMeasureInputs) {
+    throw new Error('Provide either "baselinePath" + "currentPath" (compare mode) or "url" / "serveDir" (measure mode).');
+  }
+
+  if (hasCompareInputs) {
+    if (!input.baselinePath || !input.currentPath) {
+      throw new Error('Compare mode requires both "baselinePath" and "currentPath".');
+    }
+
+    const baselineFile = await readWorkspaceText(sandbox, input.baselinePath);
+    const currentFile = await readWorkspaceText(sandbox, input.currentPath);
+    const budgetFile = input.budgetPath ? await readWorkspaceText(sandbox, input.budgetPath) : undefined;
+    const outPathAbs = input.outPath ? await sandbox.resolveOutput(input.outPath) : undefined;
+
+    if (outPathAbs) {
+      const ext = path.extname(outPathAbs).toLowerCase();
+      if (!['.json', '.md', '.markdown', '.html', '.htm'].includes(ext)) {
+        throw new Error(`Unsupported compare outPath extension "${ext || '(none)'}". Expected .json, .md, or .html.`);
+      }
+    }
+
+    const perfMedian = loaders.loadPerfMedian
+      ? await loaders.loadPerfMedian(sandbox.root)
+      : await loadOptionalPackage('@ihyeon/perf-median', sandbox.root, searchDirs);
+
+    const parseReportJson = perfMedian.parseReportJson as ((raw: string) => Record<string, unknown>) | undefined;
+    const parseBudgetJson = perfMedian.parseBudgetJson as ((raw: string) => Record<string, unknown>) | undefined;
+    const compareMeasurements = perfMedian.compareMeasurements as (
+      (baseline: Record<string, unknown>, current: Record<string, unknown>, opts?: Record<string, unknown>) => Record<string, unknown>
+    ) | undefined;
+
+    if (typeof parseReportJson !== 'function' || typeof compareMeasurements !== 'function') {
+      throw new Error('@ihyeon/perf-median does not export parseReportJson() and compareMeasurements().');
+    }
+
+    const baseline = parseReportJson(baselineFile.content);
+    const current = parseReportJson(currentFile.content);
+    let budget: Record<string, unknown> | undefined;
+    if (budgetFile) {
+      if (typeof parseBudgetJson !== 'function') {
+        throw new Error('@ihyeon/perf-median does not export parseBudgetJson().');
+      }
+      budget = parseBudgetJson(budgetFile.content);
+    }
+
+    const comparison = compareMeasurements(baseline, current, {
+      ...(budget ? { budget } : {}),
+      ...(input.failOnEnvMismatch !== undefined ? { failOnEnvMismatch: input.failOnEnvMismatch } : {}),
+    });
+
+    let savedOutPath: string | undefined;
+    if (outPathAbs) {
+      const ext = path.extname(outPathAbs).toLowerCase();
+      let rendered: string;
+      if (ext === '.md' || ext === '.markdown') {
+        const renderMarkdownReport = perfMedian.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
+        if (typeof renderMarkdownReport !== 'function') {
+          throw new Error('@ihyeon/perf-median does not export renderMarkdownReport().');
+        }
+        rendered = renderMarkdownReport(comparison);
+      } else if (ext === '.html' || ext === '.htm') {
+        const renderHtmlReport = perfMedian.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
+        if (typeof renderHtmlReport !== 'function') {
+          throw new Error('@ihyeon/perf-median does not export renderHtmlReport().');
+        }
+        rendered = renderHtmlReport(comparison);
+      } else {
+        rendered = `${JSON.stringify(comparison, null, 2)}\n`;
+      }
+      await mkdir(path.dirname(outPathAbs), { recursive: true });
+      await writeFile(outPathAbs, rendered, 'utf8');
+      savedOutPath = sandbox.toRelative(outPathAbs);
+    }
+
+    return {
+      mode: 'compare',
+      schemaVersion: comparison.schemaVersion,
+      passed: comparison.passed,
+      environmentMatch: comparison.environmentMatch,
+      environmentWarnings: comparison.environmentWarnings,
+      baselinePath: sandbox.toRelative(baselineFile.resolved),
+      currentPath: sandbox.toRelative(currentFile.resolved),
+      ...(budgetFile ? { budgetPath: sandbox.toRelative(budgetFile.resolved) } : {}),
+      ...(savedOutPath ? { outPath: savedOutPath } : {}),
+      baseline: comparison.baseline,
+      current: comparison.current,
+      scores: comparison.scores,
+      vitals: comparison.vitals,
+      transfer: comparison.transfer,
+      budgetViolations: comparison.budgetViolations,
+    };
+  }
+
+  // Measure mode
+  let serveDirAbs: string | undefined;
+  if (input.serveDir) {
+    serveDirAbs = await sandbox.resolveExisting(input.serveDir);
+    const dirInfo = await lstat(serveDirAbs);
+    if (!dirInfo.isDirectory()) {
+      throw new Error(`Expected a directory for serveDir: ${input.serveDir}`);
+    }
+  }
+  if (input.url) {
+    let parsed: URL;
+    try {
+      parsed = new URL(input.url);
+    } catch {
+      throw new Error(`Invalid URL: ${input.url}`);
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error(`Unsupported URL protocol "${parsed.protocol}". Expected http: or https:.`);
+    }
+  }
+  const outPathAbs = input.outPath ? await sandbox.resolveOutput(input.outPath) : undefined;
+
+  const perfMedian = loaders.loadPerfMedian
+    ? await loaders.loadPerfMedian(sandbox.root)
+    : await loadOptionalPackage('@ihyeon/perf-median', sandbox.root, searchDirs);
+
+  const measureUrl = perfMedian.measureUrl as ((opts: Record<string, unknown>) => Promise<Record<string, unknown>>) | undefined;
+  if (typeof measureUrl !== 'function') {
+    throw new Error('@ihyeon/perf-median does not export measureUrl().');
+  }
+
+  const report = await measureUrl({
+    ...(input.url ? { url: input.url } : {}),
+    ...(serveDirAbs ? { serveDir: serveDirAbs } : {}),
+    ...(input.routePath ? { routePath: input.routePath } : {}),
+    ...(input.runs !== undefined ? { runs: input.runs } : {}),
+    ...(input.warmup !== undefined ? { warmup: input.warmup } : {}),
+    ...(input.preset ? { preset: input.preset } : {}),
+  });
+
+  let savedOutPath: string | undefined;
+  if (outPathAbs) {
+    await mkdir(path.dirname(outPathAbs), { recursive: true });
+    await writeFile(outPathAbs, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    savedOutPath = sandbox.toRelative(outPathAbs);
+  }
+
+  return {
+    mode: 'measure',
+    schemaVersion: report.schemaVersion,
+    url: report.url,
+    path: report.path,
+    preset: report.preset,
+    runsRequested: report.runsRequested,
+    warmupRuns: report.warmupRuns,
+    measuredAt: report.measuredAt,
+    environment: report.environment,
+    summary: report.summary,
+    ...(serveDirAbs ? { serveDir: sandbox.toRelative(serveDirAbs) } : {}),
+    ...(savedOutPath ? { outPath: savedOutPath } : {}),
+  };
+}
+
+export async function handleCheckBridgeTimeline(
+  sandbox: WorkspaceSandbox,
+  input: CheckBridgeTimelineInput,
+): Promise<BridgeTimelineCheckResult> {
+  let rawJson = input.json;
+  let sourcePath: string | undefined;
+  if (!rawJson && input.filePath) {
+    const file = await readWorkspaceText(sandbox, input.filePath);
+    rawJson = file.content;
+    sourcePath = sandbox.toRelative(file.resolved);
+  }
+  if (!rawJson) {
+    throw new Error('Provide either "json" or "filePath" inside the workspace.');
+  }
+
+  const expectedChannels = Array.from(new Set(input.expectedChannels ?? []));
+  const validation = validateContractJson(rawJson);
+
+  if (validation.kind !== 'webview-bridge-mock/timeline-1' || !validation.valid) {
+    const schemaViolations: BridgeTimelineViolation[] =
+      validation.kind !== 'webview-bridge-mock/timeline-1'
+        ? [
+            {
+              code: 'SCHEMA_INVALID',
+              message: `Expected "webview-bridge-mock/timeline-1" contract, received "${validation.kind}".`,
+            },
+          ]
+        : validation.errors.map(err => ({
+            code: 'SCHEMA_INVALID' as const,
+            message: `${err.path}: ${err.message}`,
+          }));
+
+    return {
+      passed: false,
+      ...(sourcePath ? { filePath: sourcePath } : {}),
+      schemaVersion: validation.kind,
+      activeScenario: null,
+      totalEntries: 0,
+      totalRecorded: 0,
+      evictedCount: 0,
+      byAdapter: {},
+      byChannel: {},
+      latency: { measuredCount: 0, maxMs: null, avgMs: null },
+      errors: [],
+      missingChannels: expectedChannels,
+      violations: schemaViolations,
+      warnings: validation.warnings.map(w => `${w.path}: ${w.message}`),
+    };
+  }
+
+  const doc = JSON.parse(rawJson.replace(/^\uFEFF/, '')) as Record<string, unknown>;
+  const entries = (Array.isArray(doc.entries) ? doc.entries : []) as Array<Record<string, unknown>>;
+  const evictedCount = typeof doc.evictedCount === 'number' ? doc.evictedCount : 0;
+  const totalRecorded = typeof doc.totalRecorded === 'number' ? doc.totalRecorded : entries.length;
+  const failOnErrors = input.failOnErrors ?? true;
+  const failOnEvictions = input.failOnEvictions ?? false;
+
+  const byAdapter: Record<string, number> = {};
+  const byChannel: Record<string, number> = {};
+  const errors: BridgeTimelineErrorSummary[] = [];
+  const violations: BridgeTimelineViolation[] = [];
+  const warnings: string[] = validation.warnings.map(w => `${w.path}: ${w.message}`);
+
+  let measuredCount = 0;
+  let latencySum = 0;
+  let maxObservedMs: number | null = null;
+
+  for (const entry of entries) {
+    const adapter = String(entry.adapter);
+    const channel = String(entry.channel);
+    byAdapter[adapter] = (byAdapter[adapter] ?? 0) + 1;
+    byChannel[channel] = (byChannel[channel] ?? 0) + 1;
+
+    if (typeof entry.durationMs === 'number' && Number.isFinite(entry.durationMs)) {
+      measuredCount++;
+      latencySum += entry.durationMs;
+      if (maxObservedMs === null || entry.durationMs > maxObservedMs) {
+        maxObservedMs = entry.durationMs;
+      }
+      if (input.maxLatencyMs !== undefined && entry.durationMs > input.maxLatencyMs) {
+        violations.push({
+          code: 'LATENCY_EXCEEDED',
+          entryId: String(entry.id),
+          channel,
+          actual: entry.durationMs,
+          limit: input.maxLatencyMs,
+          message: `Entry "${String(entry.id)}" on channel "${channel}" took ${entry.durationMs} ms (limit ${input.maxLatencyMs} ms).`,
+        });
+      }
+    }
+
+    if (entry.status === 'error') {
+      const errSummary: BridgeTimelineErrorSummary = {
+        id: String(entry.id),
+        seq: Number(entry.seq),
+        timestamp: String(entry.timestamp),
+        adapter,
+        direction: String(entry.direction),
+        channel,
+        ...(typeof entry.error === 'string' ? { error: entry.error } : {}),
+      };
+      errors.push(errSummary);
+      if (failOnErrors) {
+        violations.push({
+          code: 'BRIDGE_ERROR',
+          entryId: errSummary.id,
+          channel,
+          message: `Bridge error on channel "${channel}" (${errSummary.id}): ${errSummary.error ?? 'status=error'}.`,
+        });
+      }
+    }
+  }
+
+  const missingChannels = expectedChannels.filter(ch => !Object.prototype.hasOwnProperty.call(byChannel, ch));
+  for (const channel of missingChannels) {
+    violations.push({
+      code: 'MISSING_CHANNEL',
+      channel,
+      message: `Expected bridge channel "${channel}" was not observed in timeline.`,
+    });
+  }
+
+  if (evictedCount > 0 && failOnEvictions) {
+    violations.push({
+      code: 'TIMELINE_EVICTED',
+      actual: evictedCount,
+      limit: 0,
+      message: `Timeline evicted ${evictedCount} entry/entries (failOnEvictions=true).`,
+    });
+  }
+
+  const avgMs = measuredCount > 0 ? Math.round((latencySum / measuredCount) * 100) / 100 : null;
+
+  return {
+    passed: violations.length === 0,
+    ...(sourcePath ? { filePath: sourcePath } : {}),
+    schemaVersion: 'webview-bridge-mock/timeline-1',
+    activeScenario: typeof doc.activeScenario === 'string' ? doc.activeScenario : null,
+    totalEntries: entries.length,
+    totalRecorded,
+    evictedCount,
+    byAdapter,
+    byChannel,
+    latency: {
+      measuredCount,
+      maxMs: maxObservedMs,
+      avgMs,
+    },
+    errors,
+    missingChannels,
+    violations,
+    warnings,
   };
 }
 

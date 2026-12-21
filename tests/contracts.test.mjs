@@ -69,7 +69,126 @@ const validJourneyReport = {
   steps: [{ name: 'web', status: 'passed' }],
 };
 
-test('validates all 6 supported @ihyeon JSON contract types', () => {
+function makeStat(median) {
+  return { count: 3, median, min: median, max: median, p25: median, p75: median, iqr: 0 };
+}
+
+const validPerfReport = {
+  schemaVersion: 'perf-median/report-1',
+  toolVersion: '0.1.2',
+  measuredAt: '2026-12-20T00:00:00Z',
+  url: 'http://127.0.0.1:4173/',
+  path: '/',
+  preset: 'mobile',
+  runsRequested: 3,
+  warmupRuns: 1,
+  environment: {
+    os: 'darwin',
+    arch: 'arm64',
+    nodeVersion: 'v22.22.0',
+    cpuCount: 8,
+    browserVersion: 'Chrome/135.0.0.0',
+    browserUserAgent: 'HeadlessChrome/135.0.0.0',
+    lighthouseVersion: '13.9.0',
+    preset: 'mobile',
+    path: '/',
+    fingerprint: 'e'.repeat(64),
+  },
+  runs: [
+    {
+      index: 1,
+      fetchedAt: '2026-12-20T00:00:01Z',
+      scores: { performance: 94, accessibility: 98, bestPractices: 100, seo: 100 },
+      vitals: { fcpMs: 900, lcpMs: 1450, tbtMs: 45, cls: 0.01, speedIndexMs: 1300 },
+      transferBytes: { total: 204800, script: 81920, stylesheet: 10240, font: 20480, image: 61440, media: 0, document: 10240, other: 20480 },
+    },
+    {
+      index: 2,
+      fetchedAt: '2026-12-20T00:00:02Z',
+      scores: { performance: 95, accessibility: 98, bestPractices: 100, seo: 100 },
+      vitals: { fcpMs: 880, lcpMs: 1400, tbtMs: 40, cls: 0.01, speedIndexMs: 1280 },
+      transferBytes: { total: 204800, script: 81920, stylesheet: 10240, font: 20480, image: 61440, media: 0, document: 10240, other: 20480 },
+    },
+    {
+      index: 3,
+      fetchedAt: '2026-12-20T00:00:03Z',
+      scores: { performance: 96, accessibility: 98, bestPractices: 100, seo: 100 },
+      vitals: { fcpMs: 870, lcpMs: 1380, tbtMs: 35, cls: 0.01, speedIndexMs: 1250 },
+      transferBytes: { total: 204800, script: 81920, stylesheet: 10240, font: 20480, image: 61440, media: 0, document: 10240, other: 20480 },
+    },
+  ],
+  summary: {
+    scores: {
+      performance: makeStat(95),
+      accessibility: makeStat(98),
+      bestPractices: makeStat(100),
+      seo: makeStat(100),
+    },
+    vitals: {
+      fcpMs: makeStat(880),
+      lcpMs: makeStat(1400),
+      tbtMs: makeStat(40),
+      cls: makeStat(0.01),
+      speedIndexMs: makeStat(1280),
+    },
+    transferBytes: {
+      total: makeStat(204800),
+      script: makeStat(81920),
+      stylesheet: makeStat(10240),
+      font: makeStat(20480),
+      image: makeStat(61440),
+      media: makeStat(0),
+      document: makeStat(10240),
+      other: makeStat(20480),
+    },
+  },
+};
+
+const validPerfBudget = {
+  schemaVersion: 'perf-median/budget-1',
+  minPerformanceScore: 90,
+  minAccessibilityScore: 95,
+  maxLcpMs: 2000,
+  maxCls: 0.1,
+  maxTotalTransferKB: 250,
+  maxScriptTransferKB: 100,
+};
+
+const validBridgeTimeline = {
+  schemaVersion: 'webview-bridge-mock/timeline-1',
+  exportedAt: '2026-12-20T00:00:00Z',
+  safeArea: { top: 47, right: 0, bottom: 34, left: 0 },
+  activeScenario: 'checkout-happy-path',
+  maxTimelineEntries: 500,
+  totalRecorded: 2,
+  evictedCount: 0,
+  entries: [
+    {
+      id: 'entry-1',
+      seq: 1,
+      timestamp: '2026-12-20T00:00:00.100Z',
+      direction: 'web->native',
+      adapter: 'ios-webkit',
+      channel: 'checkout:pay',
+      payload: { amount: 12000 },
+      durationMs: 18,
+      status: 'ok',
+    },
+    {
+      id: 'entry-2',
+      seq: 2,
+      timestamp: '2026-12-20T00:00:00.130Z',
+      direction: 'native->web',
+      adapter: 'native-reply',
+      channel: 'checkout:pay:result',
+      payload: { ok: true },
+      durationMs: 5,
+      status: 'ok',
+    },
+  ],
+};
+
+test('validates all 9 supported @ihyeon JSON contract types', () => {
   const fixtures = [
     ['browser-error-log/v1', validErrorExport],
     ['browser-error-log/reference', validReference],
@@ -77,6 +196,9 @@ test('validates all 6 supported @ihyeon JSON contract types', () => {
     ['flow-qa/suite-1', validSuite],
     ['flow-qa/report-1', validReport],
     ['flow-qa/journey-report-1', validJourneyReport],
+    ['perf-median/report-1', validPerfReport],
+    ['perf-median/budget-1', validPerfBudget],
+    ['webview-bridge-mock/timeline-1', validBridgeTimeline],
   ];
 
   for (const [expectedKind, payload] of fixtures) {
@@ -132,4 +254,69 @@ test('validates cross-contract pairs and flags mismatches', () => {
   const okProfilePair = validateContractPairJson(JSON.stringify(validErrorExport), JSON.stringify(validProfile));
   assert.equal(okProfilePair.valid, true);
   assert.equal(okProfilePair.pairKind, 'errors+profile');
+
+  // perf-report+budget pair in both orders (pass)
+  const okPerfPair1 = validateContractPairJson(JSON.stringify(validPerfReport), JSON.stringify(validPerfBudget));
+  assert.equal(okPerfPair1.valid, true);
+  assert.equal(okPerfPair1.pairKind, 'perf-report+budget');
+  assert.equal(okPerfPair1.crossErrors.length, 0);
+
+  const okPerfPair2 = validateContractPairJson(JSON.stringify(validPerfBudget), JSON.stringify(validPerfReport));
+  assert.equal(okPerfPair2.valid, true);
+  assert.equal(okPerfPair2.pairKind, 'perf-report+budget');
+  assert.equal(okPerfPair2.crossErrors.length, 0);
+
+  // perf-report+budget pair violation + delta threshold warning
+  const strictBudget = {
+    schemaVersion: 'perf-median/budget-1',
+    minPerformanceScore: 99,
+    maxLcpMs: 1000,
+    maxTotalTransferKB: 150,
+    maxLcpDeltaMs: 100,
+  };
+  const badPerfPair = validateContractPairJson(JSON.stringify(validPerfReport), JSON.stringify(strictBudget));
+  assert.equal(badPerfPair.valid, false);
+  assert.equal(badPerfPair.pairKind, 'perf-report+budget');
+  assert.equal(badPerfPair.crossErrors.length, 3);
+  assert.ok(badPerfPair.crossErrors.some(e => e.path === '$.minPerformanceScore'));
+  assert.ok(badPerfPair.crossErrors.some(e => e.path === '$.maxLcpMs'));
+  assert.ok(badPerfPair.crossErrors.some(e => e.path === '$.maxTotalTransferKB'));
+  assert.ok(badPerfPair.crossWarnings.some(w => /maxLcpDeltaMs/.test(w.message)));
+});
+
+test('flags invalid perf-median and webview-bridge-mock contract fields', () => {
+  const badPerfReport = validateContractJson(JSON.stringify({
+    schemaVersion: 'perf-median/report-1',
+    url: '',
+    preset: 'tablet',
+    runs: [],
+  }));
+  assert.equal(badPerfReport.valid, false);
+  assert.equal(badPerfReport.kind, 'perf-median/report-1');
+  assert.ok(badPerfReport.errors.length >= 4);
+
+  const badPerfBudget = validateContractJson(JSON.stringify({
+    schemaVersion: 'perf-median/budget-1',
+    minPerformanceScore: 120,
+    maxLcpMs: -5,
+    unknownRule: 42,
+  }));
+  assert.equal(badPerfBudget.valid, false);
+  assert.equal(badPerfBudget.kind, 'perf-median/budget-1');
+  assert.equal(badPerfBudget.errors.length, 2);
+  assert.ok(badPerfBudget.warnings.some(w => w.path === '$.unknownRule'));
+
+  const badTimeline = validateContractJson(JSON.stringify({
+    schemaVersion: 'webview-bridge-mock/timeline-1',
+    exportedAt: '',
+    safeArea: { top: -1, right: 0, bottom: 0, left: 0 },
+    evictedCount: 2,
+    entries: [
+      { id: '', seq: -1, timestamp: '', direction: 'sideways', adapter: 'unknown', channel: '', status: 'pending' },
+    ],
+  }));
+  assert.equal(badTimeline.valid, false);
+  assert.equal(badTimeline.kind, 'webview-bridge-mock/timeline-1');
+  assert.ok(badTimeline.errors.length >= 7);
+  assert.ok(badTimeline.warnings.some(w => w.path === '$.evictedCount'));
 });

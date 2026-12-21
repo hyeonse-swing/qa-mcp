@@ -2,8 +2,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
   handleAnalyzeErrors,
+  handleCheckBridgeTimeline,
   handleCompareRuns,
   handleListWorkspaceRuns,
+  handleMeasurePerf,
   handleRecordReplay,
   handleRunFlow,
   handleTraceError,
@@ -56,12 +58,12 @@ export async function createQaMcpServer(
 
   const server = new McpServer({
     name: '@ihyeon/qa-mcp',
-    version: options.version ?? '0.1.2',
+    version: options.version ?? '0.2.0',
   });
 
   server.tool(
     'qa_validate_contract',
-    'Validate @ihyeon JSON contracts (Browser Error Log v1 export, event reference, Error to Test profile-1, Flow QA suite-1, report-1, journey-report-1) or cross-contract pairs locally with zero optional peer dependencies.',
+    'Validate 9 @ihyeon JSON contracts (Browser Error Log v1 export, event reference, Error to Test profile-1, Flow QA suite-1, report-1, journey-report-1, perf-median report-1 & budget-1, webview-bridge-mock timeline-1) or cross-contract pairs (suite+report, errors+reference, errors+profile, perf-report+budget) locally with zero optional peer dependencies.',
     {
       json: z.string().optional().describe('Inline JSON content to validate.'),
       filePath: z.string().optional().describe('Workspace-relative path to a JSON file.'),
@@ -170,6 +172,53 @@ export async function createQaMcpServer(
     async args => {
       try {
         const result = await handleRecordReplay(sandbox, args, loaders, searchDirs);
+        return formatToolSuccess(result);
+      } catch (error) {
+        return formatToolError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'qa_measure_perf',
+    'Measure multi-run Lighthouse medians/IQR or compare two perf-median/report-1 JSON reports (with optional perf-median/budget-1 gate and Markdown/HTML/JSON output) using @ihyeon/perf-median.',
+    {
+      baselinePath: z.string().optional().describe('Workspace-relative path to baseline perf-median/report-1 JSON (compare mode).'),
+      currentPath: z.string().optional().describe('Workspace-relative path to current perf-median/report-1 JSON (compare mode).'),
+      budgetPath: z.string().optional().describe('Optional workspace-relative path to a perf-median/budget-1 JSON file (compare mode).'),
+      failOnEnvMismatch: z.boolean().optional().describe('Fail comparison when baseline and current environments differ (compare mode).'),
+      url: z.string().optional().describe('Target HTTP/HTTPS URL to measure via Lighthouse (measure mode).'),
+      serveDir: z.string().optional().describe('Workspace-relative static directory to serve and measure (measure mode).'),
+      routePath: z.string().optional().describe('Route path to measure under serveDir (defaults to "/").'),
+      runs: z.number().int().min(1).max(25).optional().describe('Number of measured Lighthouse runs (1-25, default 3).'),
+      warmup: z.number().int().min(0).max(5).optional().describe('Number of warmup runs before measurement (0-5, default 0).'),
+      preset: z.enum(['mobile', 'desktop']).optional().describe('Lighthouse preset ("mobile" or "desktop").'),
+      outPath: z.string().optional().describe('Optional workspace-relative output path (measure: .json; compare: .json, .md, or .html).'),
+    },
+    async args => {
+      try {
+        const result = await handleMeasurePerf(sandbox, args, loaders, searchDirs);
+        return formatToolSuccess(result);
+      } catch (error) {
+        return formatToolError(error);
+      }
+    },
+  );
+
+  server.tool(
+    'qa_check_bridge_timeline',
+    'Validate and inspect a webview-bridge-mock/timeline-1 JSON export locally with zero optional peer dependencies. Summarizes per-adapter/per-channel counts, bridge errors, latency, missing expected channels, and eviction state.',
+    {
+      filePath: z.string().optional().describe('Workspace-relative path to a webview-bridge-mock/timeline-1 JSON file.'),
+      json: z.string().optional().describe('Inline webview-bridge-mock/timeline-1 JSON content.'),
+      expectedChannels: z.array(z.string().min(1)).optional().describe('Optional list of bridge channel names expected to appear in the timeline.'),
+      maxLatencyMs: z.number().min(0).optional().describe('Optional maximum allowed durationMs per bridge entry.'),
+      failOnErrors: z.boolean().optional().describe('Fail check when any entry has status "error" (default: true).'),
+      failOnEvictions: z.boolean().optional().describe('Fail check when evictedCount > 0 (default: false).'),
+    },
+    async args => {
+      try {
+        const result = await handleCheckBridgeTimeline(sandbox, args);
         return formatToolSuccess(result);
       } catch (error) {
         return formatToolError(error);

@@ -5,6 +5,9 @@ export type ContractKind =
   | 'flow-qa/suite-1'
   | 'flow-qa/report-1'
   | 'flow-qa/journey-report-1'
+  | 'perf-median/report-1'
+  | 'perf-median/budget-1'
+  | 'webview-bridge-mock/timeline-1'
   | 'unknown';
 
 export interface ContractIssue {
@@ -25,7 +28,7 @@ export interface ContractValidationResult {
 
 export interface PairValidationResult {
   valid: boolean;
-  pairKind: 'suite+report' | 'errors+reference' | 'errors+profile' | 'unsupported';
+  pairKind: 'suite+report' | 'errors+reference' | 'errors+profile' | 'perf-report+budget' | 'unsupported';
   primary: ContractValidationResult;
   secondary: ContractValidationResult;
   crossErrors: ContractIssue[];
@@ -36,6 +39,57 @@ export interface PairValidationResult {
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const BEL_EVENT_TYPES = new Set(['javascript', 'promise', 'react', 'network', 'http', 'console', 'resource', 'manual', 'custom']);
 const SENSITIVE_KEY_RE = /^(?:password|token|authorization|cookie|secret|apiKey|creditCard|ssn)$/i;
+const PERF_PRESETS = new Set(['mobile', 'desktop']);
+const PERF_BUDGET_ABSOLUTE_KEYS = new Set([
+  'minPerformanceScore',
+  'minAccessibilityScore',
+  'minBestPracticesScore',
+  'maxFcpMs',
+  'maxLcpMs',
+  'maxTbtMs',
+  'maxCls',
+  'maxSpeedIndexMs',
+  'maxTotalTransferKB',
+  'maxScriptTransferKB',
+  'maxStylesheetTransferKB',
+  'maxFontTransferKB',
+  'maxImageTransferKB',
+  'maxMediaTransferKB',
+]);
+const PERF_BUDGET_DELTA_KEYS = new Set([
+  'maxPerformanceDrop',
+  'maxFcpDeltaMs',
+  'maxLcpDeltaMs',
+  'maxTbtDeltaMs',
+  'maxClsDelta',
+  'maxTotalTransferDeltaKB',
+  'maxScriptTransferDeltaKB',
+  'maxImageTransferDeltaKB',
+]);
+const PERF_BUDGET_SCORE_KEYS = new Set([
+  'minPerformanceScore',
+  'minAccessibilityScore',
+  'minBestPracticesScore',
+]);
+const BRIDGE_DIRECTIONS = new Set(['web->native', 'native->web']);
+const BRIDGE_ADAPTERS = new Set(['ios-webkit', 'android-interface', 'rn-webview', 'native-reply']);
+const BRIDGE_STATUSES = new Set(['ok', 'error']);
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function getMetricMedian(container: unknown, key: string): number | null {
+  if (!isRecord(container)) return null;
+  const stat = container[key];
+  if (!isRecord(stat)) return null;
+  return isFiniteNumber(stat.median) ? stat.median : null;
+}
+
+function roundTo(value: number, decimals: number): number {
+  const factor = 10 ** decimals;
+  return Math.round(value * factor) / factor;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -67,6 +121,9 @@ export function detectContractKind(value: unknown): ContractKind {
   if (sv === 'flow-qa/suite-1') return 'flow-qa/suite-1';
   if (sv === 'flow-qa/report-1') return 'flow-qa/report-1';
   if (sv === 'flow-qa/journey-report-1') return 'flow-qa/journey-report-1';
+  if (sv === 'perf-median/report-1') return 'perf-median/report-1';
+  if (sv === 'perf-median/budget-1') return 'perf-median/budget-1';
+  if (sv === 'webview-bridge-mock/timeline-1') return 'webview-bridge-mock/timeline-1';
   if (sv === undefined && typeof value.project === 'string' && typeof value.eventId === 'string' && Object.keys(value).length <= 3) {
     return 'browser-error-log/reference';
   }
@@ -109,7 +166,8 @@ export function validateContractValue(value: unknown): ContractValidationResult 
     errors.push({
       severity: 'error',
       path: '$.schemaVersion',
-      message: 'Unrecognized @ihyeon contract. Expected schemaVersion 1 (events), error-to-test/profile-1, flow-qa/suite-1, flow-qa/report-1, flow-qa/journey-report-1, or { project, eventId } reference.',
+      message:
+        'Unrecognized @ihyeon contract. Expected schemaVersion 1 (events), error-to-test/profile-1, flow-qa/suite-1, flow-qa/report-1, flow-qa/journey-report-1, perf-median/report-1, perf-median/budget-1, webview-bridge-mock/timeline-1, or { project, eventId } reference.',
     });
     return { valid: false, kind: 'unknown', summary: 'Unknown contract format.', metadata: {}, errors, warnings };
   }
@@ -275,23 +333,267 @@ export function validateContractValue(value: unknown): ContractValidationResult 
     };
   }
 
-  // flow-qa/journey-report-1
-  if (!nonEmptyString(value.journeyId)) errors.push({ severity: 'error', path: '$.journeyId', message: 'journeyId is required.' });
-  const steps = value.steps;
-  if (!Array.isArray(steps) || steps.length === 0) {
-    errors.push({ severity: 'error', path: '$.steps', message: 'steps must be a non-empty array.' });
+  if (kind === 'flow-qa/journey-report-1') {
+    if (!nonEmptyString(value.journeyId)) errors.push({ severity: 'error', path: '$.journeyId', message: 'journeyId is required.' });
+    const steps = value.steps;
+    if (!Array.isArray(steps) || steps.length === 0) {
+      errors.push({ severity: 'error', path: '$.steps', message: 'steps must be a non-empty array.' });
+    }
+    return {
+      valid: errors.length === 0,
+      kind,
+      summary: errors.length === 0 ? `Valid Flow QA journey report "${value.journeyId}" (${Array.isArray(steps) ? steps.length : 0} steps).` : `Invalid Flow QA journey report (${errors.length} errors).`,
+      metadata: {
+        journeyId: typeof value.journeyId === 'string' ? value.journeyId : '',
+        stepCount: Array.isArray(steps) ? steps.length : 0,
+      },
+      errors,
+      warnings,
+      nextStep: 'Record a stitched MP4 with qa_record_replay (format: "mp4").',
+    };
   }
+
+  if (kind === 'perf-median/report-1') {
+    if (!nonEmptyString(value.url)) {
+      errors.push({ severity: 'error', path: '$.url', message: 'url must be a non-empty string.' });
+    }
+    if (typeof value.preset !== 'string' || !PERF_PRESETS.has(value.preset)) {
+      errors.push({ severity: 'error', path: '$.preset', message: 'preset must be "mobile" or "desktop".' });
+    }
+    if (!isRecord(value.environment)) {
+      errors.push({ severity: 'error', path: '$.environment', message: 'environment object is required.' });
+    } else if (!nonEmptyString(value.environment.fingerprint)) {
+      errors.push({ severity: 'error', path: '$.environment.fingerprint', message: 'environment.fingerprint must be a non-empty string.' });
+    }
+
+    const runs = value.runs;
+    if (!Array.isArray(runs) || runs.length === 0) {
+      errors.push({ severity: 'error', path: '$.runs', message: 'runs must be a non-empty array.' });
+    } else {
+      runs.forEach((run, idx) => {
+        const p = `$.runs[${idx}]`;
+        if (!isRecord(run)) {
+          errors.push({ severity: 'error', path: p, message: 'Each run must be an object.' });
+          return;
+        }
+        if (!isRecord(run.scores) || !isFiniteNumber(run.scores.performance)) {
+          errors.push({ severity: 'error', path: `${p}.scores.performance`, message: 'scores.performance must be a finite number.' });
+        }
+        if (!isRecord(run.vitals)) {
+          errors.push({ severity: 'error', path: `${p}.vitals`, message: 'vitals object is required.' });
+        } else {
+          for (const key of ['fcpMs', 'lcpMs', 'tbtMs', 'cls', 'speedIndexMs'] as const) {
+            if (!isFiniteNumber(run.vitals[key])) {
+              errors.push({ severity: 'error', path: `${p}.vitals.${key}`, message: `vitals.${key} must be a finite number.` });
+            }
+          }
+        }
+        if (!isRecord(run.transferBytes) || !isFiniteNumber(run.transferBytes.total)) {
+          errors.push({ severity: 'error', path: `${p}.transferBytes.total`, message: 'transferBytes.total must be a finite number.' });
+        }
+      });
+      if (runs.length === 1) {
+        warnings.push({ severity: 'warning', path: '$.runs', message: 'Single run provides no median/IQR noise reduction; 3+ runs are recommended.' });
+      }
+    }
+
+    let perfMedian = 0;
+    let lcpMedian = 0;
+    let totalTransferMedian = 0;
+    if (!isRecord(value.summary)) {
+      errors.push({ severity: 'error', path: '$.summary', message: 'summary object is required.' });
+    } else {
+      const pMed = getMetricMedian(value.summary.scores, 'performance');
+      if (pMed === null) {
+        errors.push({ severity: 'error', path: '$.summary.scores.performance.median', message: 'summary.scores.performance.median must be a finite number.' });
+      } else {
+        perfMedian = pMed;
+      }
+
+      if (!isRecord(value.summary.vitals)) {
+        errors.push({ severity: 'error', path: '$.summary.vitals', message: 'summary.vitals object is required.' });
+      } else {
+        for (const key of ['fcpMs', 'lcpMs', 'tbtMs', 'cls', 'speedIndexMs'] as const) {
+          const med = getMetricMedian(value.summary.vitals, key);
+          if (med === null) {
+            errors.push({ severity: 'error', path: `$.summary.vitals.${key}.median`, message: `summary.vitals.${key}.median must be a finite number.` });
+          } else if (key === 'lcpMs') {
+            lcpMedian = med;
+          }
+        }
+      }
+
+      const tbMed = getMetricMedian(value.summary.transferBytes, 'total');
+      if (tbMed === null) {
+        errors.push({ severity: 'error', path: '$.summary.transferBytes.total.median', message: 'summary.transferBytes.total.median must be a finite number.' });
+      } else {
+        totalTransferMedian = tbMed;
+      }
+    }
+
+    const runCount = Array.isArray(runs) ? runs.length : 0;
+    return {
+      valid: errors.length === 0,
+      kind,
+      summary:
+        errors.length === 0
+          ? `Valid perf-median report (${String(value.preset)}, ${runCount} runs, performance median ${perfMedian}, LCP ${lcpMedian} ms).`
+          : `Invalid perf-median report (${errors.length} errors).`,
+      metadata: {
+        preset: typeof value.preset === 'string' ? value.preset : '',
+        url: typeof value.url === 'string' ? value.url : '',
+        runCount,
+        performanceMedian: perfMedian,
+        lcpMsMedian: lcpMedian,
+        totalTransferBytesMedian: totalTransferMedian,
+      },
+      errors,
+      warnings,
+      nextStep: 'Pair with a perf-median/budget-1 file or compare baseline vs current with qa_measure_perf.',
+    };
+  }
+
+  if (kind === 'perf-median/budget-1') {
+    let thresholdCount = 0;
+    let hasAbsoluteThresholds = false;
+    let hasDeltaThresholds = false;
+    for (const [key, val] of Object.entries(value)) {
+      if (key === 'schemaVersion') continue;
+      const isAbs = PERF_BUDGET_ABSOLUTE_KEYS.has(key);
+      const isDelta = PERF_BUDGET_DELTA_KEYS.has(key);
+      if (!isAbs && !isDelta) {
+        warnings.push({ severity: 'warning', path: `$.${key}`, message: `Unknown budget threshold key "${key}".` });
+        continue;
+      }
+      if (val === undefined) continue;
+      if (!isFiniteNumber(val)) {
+        errors.push({ severity: 'error', path: `$.${key}`, message: `Budget threshold "${key}" must be a finite number.` });
+        continue;
+      }
+      if (val < 0) {
+        errors.push({ severity: 'error', path: `$.${key}`, message: `Budget threshold "${key}" must be >= 0.` });
+        continue;
+      }
+      if (PERF_BUDGET_SCORE_KEYS.has(key) && val > 100) {
+        errors.push({ severity: 'error', path: `$.${key}`, message: `Score threshold "${key}" must be between 0 and 100.` });
+        continue;
+      }
+      thresholdCount++;
+      if (isAbs) hasAbsoluteThresholds = true;
+      if (isDelta) hasDeltaThresholds = true;
+    }
+    if (thresholdCount === 0) {
+      warnings.push({ severity: 'warning', path: '$', message: 'Budget defines no threshold rules.' });
+    }
+    return {
+      valid: errors.length === 0,
+      kind,
+      summary:
+        errors.length === 0
+          ? `Valid perf-median budget (${thresholdCount} threshold rule(s)).`
+          : `Invalid perf-median budget (${errors.length} errors).`,
+      metadata: {
+        thresholdCount,
+        hasAbsoluteThresholds,
+        hasDeltaThresholds,
+      },
+      errors,
+      warnings,
+      nextStep: 'Pair with a perf-median/report-1 file or pass as budgetPath to qa_measure_perf.',
+    };
+  }
+
+  // webview-bridge-mock/timeline-1
+  if (!nonEmptyString(value.exportedAt)) {
+    errors.push({ severity: 'error', path: '$.exportedAt', message: 'exportedAt must be a non-empty string.' });
+  }
+  if (!isRecord(value.safeArea)) {
+    errors.push({ severity: 'error', path: '$.safeArea', message: 'safeArea object is required.' });
+  } else {
+    for (const side of ['top', 'right', 'bottom', 'left'] as const) {
+      if (!isFiniteNumber(value.safeArea[side]) || (value.safeArea[side] as number) < 0) {
+        errors.push({ severity: 'error', path: `$.safeArea.${side}`, message: `safeArea.${side} must be a non-negative finite number.` });
+      }
+    }
+  }
+  if (value.maxTimelineEntries !== undefined && (!Number.isInteger(value.maxTimelineEntries) || (value.maxTimelineEntries as number) < 1)) {
+    errors.push({ severity: 'error', path: '$.maxTimelineEntries', message: 'maxTimelineEntries must be a positive integer.' });
+  }
+  if (value.totalRecorded !== undefined && (!Number.isInteger(value.totalRecorded) || (value.totalRecorded as number) < 0)) {
+    errors.push({ severity: 'error', path: '$.totalRecorded', message: 'totalRecorded must be a non-negative integer.' });
+  }
+  let evictedCount = 0;
+  if (value.evictedCount !== undefined) {
+    if (!Number.isInteger(value.evictedCount) || (value.evictedCount as number) < 0) {
+      errors.push({ severity: 'error', path: '$.evictedCount', message: 'evictedCount must be a non-negative integer.' });
+    } else {
+      evictedCount = value.evictedCount as number;
+      if (evictedCount > 0) {
+        warnings.push({
+          severity: 'warning',
+          path: '$.evictedCount',
+          message: `${evictedCount} timeline entry/entries were evicted due to maxTimelineEntries cap.`,
+        });
+      }
+    }
+  }
+
+  const entries = value.entries;
+  let errorCount = 0;
+  if (!Array.isArray(entries)) {
+    errors.push({ severity: 'error', path: '$.entries', message: 'entries must be an array.' });
+  } else {
+    entries.forEach((entry, idx) => {
+      const p = `$.entries[${idx}]`;
+      if (!isRecord(entry)) {
+        errors.push({ severity: 'error', path: p, message: 'Timeline entry must be an object.' });
+        return;
+      }
+      if (!nonEmptyString(entry.id)) errors.push({ severity: 'error', path: `${p}.id`, message: 'id is required.' });
+      if (!Number.isInteger(entry.seq) || (entry.seq as number) < 0) {
+        errors.push({ severity: 'error', path: `${p}.seq`, message: 'seq must be a non-negative integer.' });
+      }
+      if (!nonEmptyString(entry.timestamp)) errors.push({ severity: 'error', path: `${p}.timestamp`, message: 'timestamp is required.' });
+      if (typeof entry.direction !== 'string' || !BRIDGE_DIRECTIONS.has(entry.direction)) {
+        errors.push({ severity: 'error', path: `${p}.direction`, message: 'direction must be "web->native" or "native->web".' });
+      }
+      if (typeof entry.adapter !== 'string' || !BRIDGE_ADAPTERS.has(entry.adapter)) {
+        errors.push({
+          severity: 'error',
+          path: `${p}.adapter`,
+          message: 'adapter must be one of "ios-webkit", "android-interface", "rn-webview", or "native-reply".',
+        });
+      }
+      if (!nonEmptyString(entry.channel)) errors.push({ severity: 'error', path: `${p}.channel`, message: 'channel is required.' });
+      if (typeof entry.status !== 'string' || !BRIDGE_STATUSES.has(entry.status)) {
+        errors.push({ severity: 'error', path: `${p}.status`, message: 'status must be "ok" or "error".' });
+      } else if (entry.status === 'error') {
+        errorCount++;
+      }
+      if (entry.durationMs !== undefined && (!isFiniteNumber(entry.durationMs) || (entry.durationMs as number) < 0)) {
+        errors.push({ severity: 'error', path: `${p}.durationMs`, message: 'durationMs must be a non-negative finite number.' });
+      }
+      scanSensitiveKeys(entry, p, warnings);
+    });
+  }
+
+  const entryCount = Array.isArray(entries) ? entries.length : 0;
   return {
     valid: errors.length === 0,
     kind,
-    summary: errors.length === 0 ? `Valid Flow QA journey report "${value.journeyId}" (${Array.isArray(steps) ? steps.length : 0} steps).` : `Invalid Flow QA journey report (${errors.length} errors).`,
+    summary:
+      errors.length === 0
+        ? `Valid WebView bridge timeline (${entryCount} entries, ${errorCount} errors, ${evictedCount} evicted).`
+        : `Invalid WebView bridge timeline (${errors.length} errors).`,
     metadata: {
-      journeyId: typeof value.journeyId === 'string' ? value.journeyId : '',
-      stepCount: Array.isArray(steps) ? steps.length : 0,
+      entryCount,
+      errorCount,
+      evictedCount,
+      activeScenario: typeof value.activeScenario === 'string' ? value.activeScenario : '',
     },
     errors,
     warnings,
-    nextStep: 'Record a stitched MP4 with qa_record_replay (format: "mp4").',
+    nextStep: 'Run qa_check_bridge_timeline to enforce expectedChannels, maxLatencyMs, error, and eviction gates.',
   };
 }
 
@@ -392,6 +694,77 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
       crossErrors,
       crossWarnings,
       summary: valid ? `Profile checked against export (${matchedCount}/${scenarios.length} scenarios matched).` : 'errors.json + profile.json validation failed.',
+    };
+  }
+
+  if (kinds.has('perf-median/report-1') && kinds.has('perf-median/budget-1')) {
+    const reportObj = (primary.kind === 'perf-median/report-1' ? pParsed.value : sParsed.value) as Record<string, unknown>;
+    const budgetObj = (primary.kind === 'perf-median/budget-1' ? pParsed.value : sParsed.value) as Record<string, unknown>;
+    const summaryObj = isRecord(reportObj.summary) ? reportObj.summary : {};
+
+    const checkMin = (budgetKey: string, metricLabel: string, actual: number | null, unit: string) => {
+      const limit = budgetObj[budgetKey];
+      if (!isFiniteNumber(limit) || actual === null) return;
+      if (actual < limit) {
+        crossErrors.push({
+          severity: 'error',
+          path: `$.${budgetKey}`,
+          message: `${metricLabel} median ${actual}${unit} is below minimum budget ${limit}${unit}.`,
+        });
+      }
+    };
+
+    const checkMax = (budgetKey: string, metricLabel: string, actual: number | null, unit: string) => {
+      const limit = budgetObj[budgetKey];
+      if (!isFiniteNumber(limit) || actual === null) return;
+      if (actual > limit) {
+        crossErrors.push({
+          severity: 'error',
+          path: `$.${budgetKey}`,
+          message: `${metricLabel} median ${actual}${unit} exceeds maximum budget ${limit}${unit}.`,
+        });
+      }
+    };
+
+    const bytesToKb = (bytes: number | null): number | null => (bytes === null ? null : roundTo(bytes / 1024, 2));
+
+    checkMin('minPerformanceScore', 'performance', getMetricMedian(summaryObj.scores, 'performance'), ' pts');
+    checkMin('minAccessibilityScore', 'accessibility', getMetricMedian(summaryObj.scores, 'accessibility'), ' pts');
+    checkMin('minBestPracticesScore', 'bestPractices', getMetricMedian(summaryObj.scores, 'bestPractices'), ' pts');
+    checkMax('maxFcpMs', 'fcpMs', getMetricMedian(summaryObj.vitals, 'fcpMs'), ' ms');
+    checkMax('maxLcpMs', 'lcpMs', getMetricMedian(summaryObj.vitals, 'lcpMs'), ' ms');
+    checkMax('maxTbtMs', 'tbtMs', getMetricMedian(summaryObj.vitals, 'tbtMs'), ' ms');
+    checkMax('maxCls', 'cls', getMetricMedian(summaryObj.vitals, 'cls'), '');
+    checkMax('maxSpeedIndexMs', 'speedIndexMs', getMetricMedian(summaryObj.vitals, 'speedIndexMs'), ' ms');
+    checkMax('maxTotalTransferKB', 'totalTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'total')), ' KB');
+    checkMax('maxScriptTransferKB', 'scriptTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'script')), ' KB');
+    checkMax('maxStylesheetTransferKB', 'stylesheetTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'stylesheet')), ' KB');
+    checkMax('maxFontTransferKB', 'fontTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'font')), ' KB');
+    checkMax('maxImageTransferKB', 'imageTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'image')), ' KB');
+    checkMax('maxMediaTransferKB', 'mediaTransferKB', bytesToKb(getMetricMedian(summaryObj.transferBytes, 'media')), ' KB');
+
+    const deltaKeysPresent = Object.keys(budgetObj).filter(k => PERF_BUDGET_DELTA_KEYS.has(k) && budgetObj[k] !== undefined);
+    if (deltaKeysPresent.length > 0) {
+      crossWarnings.push({
+        severity: 'warning',
+        path: '$',
+        message: `Delta budget threshold(s) (${deltaKeysPresent.join(', ')}) require a baseline vs current comparison via qa_measure_perf.`,
+      });
+    }
+
+    const valid = primary.valid && secondary.valid && crossErrors.length === 0;
+    return {
+      valid,
+      pairKind: 'perf-report+budget',
+      primary,
+      secondary,
+      crossErrors,
+      crossWarnings,
+      summary: valid
+        ? 'Performance report medians satisfy all absolute budget thresholds.'
+        : crossErrors.length > 0
+          ? `Performance report violated ${crossErrors.length} budget threshold(s).`
+          : 'perf-median report + budget validation failed.',
     };
   }
 

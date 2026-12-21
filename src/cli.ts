@@ -23,12 +23,14 @@ Usage:
   qa-mcp --help | -h                                 Print this help text
 
 Tools exposed over MCP:
-  qa_validate_contract   Validate 6 @ihyeon JSON schemas or cross-contract pairs (0 optional deps)
-  qa_analyze_errors      Group errors & draft candidates via @ihyeon/error-to-test
-  qa_trace_error         Trace { project, eventId } in a verified analysis directory
-  qa_run_flow            Validate & run a reviewed Flow QA suite (supports dryRun & linked rerun)
-  qa_compare_runs        Compare two saved Flow QA runs with step-level diff evidence
-  qa_record_replay       Record a saved Flow QA run to MP4 or FFmpeg-free WebM via @ihyeon/demo-video
+  qa_validate_contract     Validate 9 @ihyeon JSON schemas or 4 cross-contract pairs (0 optional deps)
+  qa_check_bridge_timeline Check WebView bridge timeline channels, latency, errors & evictions (0 optional deps)
+  qa_analyze_errors        Group errors & draft candidates via @ihyeon/error-to-test
+  qa_trace_error           Trace { project, eventId } in a verified analysis directory
+  qa_run_flow              Validate & run a reviewed Flow QA suite (supports dryRun & linked rerun)
+  qa_compare_runs          Compare two saved Flow QA runs with step-level diff evidence
+  qa_record_replay         Record a saved Flow QA run to MP4 or FFmpeg-free WebM via @ihyeon/demo-video
+  qa_measure_perf          Measure Lighthouse medians or compare perf reports/budgets via @ihyeon/perf-median
 
 Resource exposed:
   qa://workspace/runs    Read-only JSON list of saved runs in <workspace>/.flowqa/runs
@@ -118,7 +120,7 @@ export async function main(
       workspace: workspaceRoot,
       workspaceValid,
       ...(workspaceError ? { workspaceError } : {}),
-      builtInTools: ['qa_validate_contract'],
+      builtInTools: ['qa_validate_contract', 'qa_check_bridge_timeline'],
       optionalPackages: tools,
     };
 
@@ -127,7 +129,7 @@ export async function main(
     } else {
       io.stdout(`@ihyeon/qa-mcp v${PACKAGE_VERSION} (Node ${process.version})\n`);
       io.stdout(`Workspace: ${workspaceRoot} (${workspaceValid ? 'OK' : `ERROR: ${workspaceError}`})\n`);
-      io.stdout(`Built-in (0 optional peers): qa_validate_contract\n`);
+      io.stdout(`Built-in (0 optional peers): qa_validate_contract, qa_check_bridge_timeline\n`);
       io.stdout(`Optional @ihyeon peer packages:\n`);
       for (const tool of tools) {
         const state = tool.installed

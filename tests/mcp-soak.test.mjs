@@ -236,13 +236,13 @@ test('50-call high-concurrency stdio soak handles >10 MiB oversize guards, mixed
         assert.equal(runsPayload.runs.length, 1);
         assert.equal(runsPayload.runs[0].suiteId, 'soak-suite');
 
-        assert.equal(results[14].tools.length, 6);
+        assert.equal(results[14].tools.length, 8);
       }
 
       // Wave 3 (3 final sequential calls): verify full post-soak server health (total >= 50 calls)
       const finalList = await client.listTools();
       completedCalls += 1;
-      assert.equal(finalList.tools.length, 6);
+      assert.equal(finalList.tools.length, 8);
 
       const finalValidate = await client.callTool({
         name: 'qa_validate_contract',

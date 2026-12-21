@@ -115,7 +115,7 @@ test('Live stdio MCP session handles sequential and concurrent multi-tool calls,
 
       // Sequential calls: tools/list, empty workspace runs, valid & invalid contract payloads
       const { tools } = await client.listTools();
-      assert.equal(tools.length, 6);
+      assert.equal(tools.length, 8);
 
       const emptyRunsRes = await client.readResource({ uri: 'qa://workspace/runs' });
       const emptyRuns = JSON.parse(emptyRunsRes.contents[0].text);
@@ -184,7 +184,7 @@ test('Live stdio MCP session handles sequential and concurrent multi-tool calls,
         client.readResource({ uri: 'qa://workspace/runs' }),
       ]);
 
-      assert.equal(listOut.tools.length, 6);
+      assert.equal(listOut.tools.length, 8);
 
       assert.notEqual(validSuiteOut.isError, true);
       const validSuiteJson = parseToolText(validSuiteOut);
@@ -345,7 +345,7 @@ test('Live stdio MCP server recovers gracefully from invalid arguments, unknown 
 
       // 6. Final sequential sanity calls confirming the stdio server is still completely healthy
       const finalTools = await client.listTools();
-      assert.equal(finalTools.tools.length, 6);
+      assert.equal(finalTools.tools.length, 8);
 
       const finalValidate = await client.callTool({
         name: 'qa_validate_contract',
