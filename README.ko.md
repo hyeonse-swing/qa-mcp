@@ -59,6 +59,10 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 | `qa_check_a11y` | Tool | `@ihyeon/a11y-gate` | WCAG 2.0/2.1 A/AA 접근성 스캔(`url`/`serveDir`, Light/Dark·Desktop/Mobile) 또는 `a11y-gate/report-1` vs `baseline-1` 비교(만료 면제 검증 및 `.json`/`.md`/`.html` 출력) |
 | `qa://workspace/runs` | Resource | 없음 (내장) | `<workspace>/.flowqa/runs`의 저장된 실행 목록(읽기 전용 JSON) |
 
+내장 `a11y-report+baseline` 검증은 리포트에 해당 경로·테마·뷰포트 조합의 검사 기록이 있을 때만 베이스라인 위반을 해결로 집계합니다. 검사하지 않은 위반은 요약과 경고에 따로 표시합니다.
+
+`qa_check_a11y`에도 같은 판정 기준을 적용하려면 워크스페이스에 `@ihyeon/a11y-gate` 0.1.1 이상을 설치하세요.
+
 ## 보안
 
 워크스페이스 샌드박스, 자식 프로세스 환경변수 시크릿 필터링, 취약점 제보 절차는 [SECURITY.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/SECURITY.md)를 참고하세요.

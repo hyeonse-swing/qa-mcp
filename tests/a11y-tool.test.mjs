@@ -132,8 +132,8 @@ test('validates a11y-gate/report-1, a11y-gate/baseline-1, and a11y-report+baseli
       {
         fingerprint: 'fp-resolved-999',
         route: '/',
-        theme: 'dark',
-        viewport: 'mobile',
+        theme: 'light',
+        viewport: 'desktop',
         ruleId: 'button-name',
         impact: 'critical',
         target: ['#old-btn'],
@@ -240,6 +240,33 @@ test('validates a11y-gate/report-1, a11y-gate/baseline-1, and a11y-report+baseli
   assert.match(pairFail.summary, /1 new, 1 persisted, 1 resolved, 1 expired waiver/);
 });
 
+test('a11y-report+baseline marks absent findings as resolved only for explicitly scanned target tuples', () => {
+  const known = makeViolation({ fingerprint: 'fp-known' });
+  const resolved = makeViolation({ fingerprint: 'fp-resolved', ruleId: 'button-name' });
+  const omittedCombination = makeViolation({ fingerprint: 'fp-omitted-combination', theme: 'dark', viewport: 'mobile' });
+  const omittedRoute = makeViolation({ fingerprint: 'fp-omitted-route', route: '/?mode=compact' });
+  const report = makeA11yReport({ violations: [known] });
+  const [target] = report.targets;
+  report.routes.push(omittedRoute.route);
+  report.viewports.push({ name: 'mobile', width: 390, height: 844 });
+  report.targets.push({ ...target, theme: 'dark' }, { ...target, viewport: 'mobile' });
+  report.summary.totalTargets = report.targets.length;
+  const baseline = makeA11yBaseline({ entries: [known, resolved, omittedCombination, omittedRoute] });
+
+  for (const pair of [[report, baseline], [baseline, report]]) {
+    const result = validateContractPairJson(...pair.map(value => JSON.stringify(value)));
+    assert.equal(result.valid, true);
+    assert.match(result.summary, /0 new, 1 persisted, 1 resolved, 2 unscanned/);
+    assert.ok(result.crossWarnings.some(w => w.path === '$.targets' && /2 baseline violation/.test(w.message)));
+  }
+
+  for (const targets of [[], undefined]) {
+    const result = validateContractPairJson(JSON.stringify({ ...report, targets }), JSON.stringify(baseline));
+    assert.equal(result.valid, targets !== undefined);
+    assert.match(result.summary, /0 new, 1 persisted, 0 resolved, 3 unscanned/);
+  }
+});
+
 test('qa_check_a11y returns OPTIONAL_DEPENDENCY_MISSING when peer is absent and enforces workspace sandboxing first', async () => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'qa-mcp-a11y-missing-'));
   try {
@@ -316,7 +343,9 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
   try {
     await mkdir(path.join(workspace, 'site'), { recursive: true });
     await writeFile(path.join(workspace, 'site', 'index.html'), '<html lang="en"><body><h1>OK</h1></body></html>', 'utf8');
-    await writeFile(path.join(workspace, 'baseline.json'), JSON.stringify(makeA11yBaseline()), 'utf8');
+    const baseline = makeA11yBaseline();
+    baseline.entries[0].theme = 'dark';
+    await writeFile(path.join(workspace, 'baseline.json'), JSON.stringify(baseline), 'utf8');
     await writeFile(path.join(workspace, 'current.json'), JSON.stringify(makeA11yReport()), 'utf8');
 
     const calls = [];
@@ -357,6 +386,7 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
                 totalCurrent: current.violations.length,
                 newCount: 0,
                 resolvedCount: 0,
+                unscannedCount: 1,
                 persistedCount: current.violations.length,
                 waivedCount: 0,
                 expiredWaiverCount: 0,
@@ -364,6 +394,7 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
               },
               newViolations: [],
               resolvedViolations: [],
+              unscannedViolations: baseline.entries,
               persistedViolations: current.violations,
               waivedViolations: [],
               expiredWaivers: [],
@@ -411,6 +442,8 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
       assert.equal(scanJson.baselinePath, 'baseline.json');
       assert.equal(scanJson.outPath, 'out/scan-report.json');
       assert.equal(scanJson.comparison.schemaVersion, 'a11y-gate/comparison-1');
+      assert.equal(scanJson.comparison.summary.unscannedCount, 1);
+      assert.deepEqual(scanJson.comparison.unscannedViolations, baseline.entries);
       const savedScan = JSON.parse(await readFile(path.join(workspace, 'out', 'scan-report.json'), 'utf8'));
       assert.equal(savedScan.schemaVersion, 'a11y-gate/report-1');
 
@@ -430,6 +463,8 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
       assert.equal(cmpJsonRes.mode, 'compare');
       assert.equal(cmpJsonRes.passed, true);
       assert.equal(cmpJsonRes.outPath, 'out/cmp.json');
+      assert.equal(cmpJsonRes.summary.unscannedCount, 1);
+      assert.deepEqual(cmpJsonRes.unscannedViolations, baseline.entries);
       const savedCmp = JSON.parse(await readFile(path.join(workspace, 'out', 'cmp.json'), 'utf8'));
       assert.equal(savedCmp.schemaVersion, 'a11y-gate/comparison-1');
 
@@ -502,7 +537,7 @@ test(
           {
             fingerprint: 'resolved-fp-00003',
             route: '/',
-            theme: 'dark',
+            theme: 'light',
             viewport: 'desktop',
             ruleId: 'button-name',
             impact: 'serious',

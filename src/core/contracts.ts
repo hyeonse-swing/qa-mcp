@@ -145,6 +145,14 @@ function nonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
+function a11yScanTargetKey(record: Record<string, unknown>): string | null {
+  const { route, theme, viewport } = record;
+  if (!nonEmptyString(route) || typeof theme !== 'string' || !A11Y_THEMES.has(theme) || !nonEmptyString(viewport)) {
+    return null;
+  }
+  return JSON.stringify([route, theme, viewport]);
+}
+
 function parseJsonInput(raw: string): { ok: true; value: unknown } | { ok: false; error: string } {
   if (typeof raw !== 'string' || !raw.trim()) {
     return { ok: false, error: 'Input JSON is empty.' };
@@ -1058,10 +1066,10 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
     }
 
     const rawEntries = Array.isArray(baselineObj.entries) ? baselineObj.entries.filter(isRecord) : [];
-    const baselineFingerprints = new Set<string>();
+    const baselineTargetByFingerprint = new Map<string, string | null>();
     for (const e of rawEntries) {
-      if (nonEmptyString(e.fingerprint)) {
-        baselineFingerprints.add(e.fingerprint);
+      if (nonEmptyString(e.fingerprint) && !baselineTargetByFingerprint.has(e.fingerprint)) {
+        baselineTargetByFingerprint.set(e.fingerprint, a11yScanTargetKey(e));
       }
     }
 
@@ -1098,7 +1106,7 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
         waivedCount++;
         continue;
       }
-      if (baselineFingerprints.has(fp)) {
+      if (baselineTargetByFingerprint.has(fp)) {
         persistedCount++;
       } else {
         newCount++;
@@ -1110,11 +1118,31 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
       }
     }
 
-    let resolvedCount = 0;
-    for (const fp of baselineFingerprints) {
-      if (!currentFingerprints.has(fp)) {
-        resolvedCount++;
+    const scannedTargets = new Set<string>();
+    if (Array.isArray(reportObj.targets)) {
+      for (const target of reportObj.targets) {
+        if (!isRecord(target)) continue;
+        const key = a11yScanTargetKey(target);
+        if (key !== null) scannedTargets.add(key);
       }
+    }
+
+    let resolvedCount = 0;
+    let unscannedCount = 0;
+    for (const [fp, key] of baselineTargetByFingerprint) {
+      if (currentFingerprints.has(fp)) continue;
+      if (key !== null && scannedTargets.has(key)) {
+        resolvedCount++;
+      } else {
+        unscannedCount++;
+      }
+    }
+    if (unscannedCount > 0) {
+      crossWarnings.push({
+        severity: 'warning',
+        path: '$.targets',
+        message: `${unscannedCount} baseline violation(s) had no matching route, theme, and viewport in the scan targets.`,
+      });
     }
 
     const valid = primary.valid && secondary.valid && crossErrors.length === 0;
@@ -1122,6 +1150,7 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
       `${newCount} new`,
       `${persistedCount} persisted`,
       `${resolvedCount} resolved`,
+      ...(unscannedCount > 0 ? [`${unscannedCount} unscanned`] : []),
       ...(waivedCount > 0 ? [`${waivedCount} waived`] : []),
       ...(expiredWaiverCount > 0 ? [`${expiredWaiverCount} expired waiver(s)`] : []),
     ];
