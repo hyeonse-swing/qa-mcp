@@ -351,6 +351,27 @@ test('validates cross-contract pairs and flags mismatches', () => {
   assert.ok(badPerfPair.crossWarnings.some(w => /maxLcpDeltaMs/.test(w.message)));
 });
 
+test('rejects unknown budget keys alone and with a report in either order', () => {
+  const report = JSON.stringify(validPerfReport);
+  for (const fields of [{}, { maxLcpMs: 2000 }]) {
+    const budget = JSON.stringify({ schemaVersion: 'perf-median/budget-1', ...fields, maxLCPMs: 1 });
+    const result = validateContractJson(budget);
+    assert.equal(result.valid, false);
+    assert.equal(result.metadata.thresholdCount, Object.keys(fields).length);
+    assert.equal(result.errors[0].path, '$.maxLCPMs');
+    assert.match(result.errors[0].message, /maxLCPMs.*maxLcpMs/);
+    for (const [first, second] of [[budget, report], [report, budget]]) {
+      const pair = validateContractPairJson(first, second);
+      assert.equal(pair.pairKind, 'perf-report+budget');
+      assert.equal(pair.valid, false);
+      assert.match(pair.summary, /failed/);
+    }
+  }
+  const empty = validateContractJson(JSON.stringify({ schemaVersion: 'perf-median/budget-1' }));
+  assert.equal(empty.valid, true);
+  assert.ok(empty.warnings.some(w => /no threshold rules/.test(w.message)));
+});
+
 test('flags invalid perf-median and webview-bridge-mock contract fields', () => {
   const badPerfReport = validateContractJson(JSON.stringify({
     schemaVersion: 'perf-median/report-1',
@@ -370,8 +391,8 @@ test('flags invalid perf-median and webview-bridge-mock contract fields', () => 
   }));
   assert.equal(badPerfBudget.valid, false);
   assert.equal(badPerfBudget.kind, 'perf-median/budget-1');
-  assert.equal(badPerfBudget.errors.length, 2);
-  assert.ok(badPerfBudget.warnings.some(w => w.path === '$.unknownRule'));
+  assert.equal(badPerfBudget.errors.length, 3);
+  assert.ok(badPerfBudget.errors.some(e => e.path === '$.unknownRule' && e.severity === 'error'));
 
   const badTimeline = validateContractJson(JSON.stringify({
     schemaVersion: 'webview-bridge-mock/timeline-1',

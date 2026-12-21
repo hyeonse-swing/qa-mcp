@@ -59,7 +59,7 @@ export async function createQaMcpServer(
 
   const server = new McpServer({
     name: '@ihyeon/qa-mcp',
-    version: options.version ?? '0.3.1',
+    version: options.version ?? '0.3.2',
   });
 
   server.tool(

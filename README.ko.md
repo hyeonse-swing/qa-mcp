@@ -63,6 +63,8 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 
 `qa_check_a11y`에도 같은 판정 기준을 적용하려면 워크스페이스에 `@ihyeon/a11y-gate` 0.1.1 이상을 설치하세요.
 
+`qa_validate_contract`는 다른 임계값이 올바르더라도 알 수 없는 예산 키가 있으면 검증에 실패합니다. 예를 들어 `maxLCPMs`는 `maxLcpMs`로 고쳐야 합니다. `qa_measure_perf`에도 같은 키 검사를 적용하려면 워크스페이스에 `@ihyeon/perf-median` 0.1.3 이상을 설치하세요.
+
 ## 보안
 
 워크스페이스 샌드박스, 자식 프로세스 환경변수 시크릿 필터링, 취약점 제보 절차는 [SECURITY.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/SECURITY.md)를 참고하세요.

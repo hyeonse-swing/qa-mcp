@@ -63,6 +63,8 @@ The built-in `a11y-report+baseline` check counts a violation as resolved only wh
 
 For the same coverage checks in `qa_check_a11y`, use `@ihyeon/a11y-gate` 0.1.1 or later in your workspace.
 
+`qa_validate_contract` rejects unknown budget keys even when other thresholds are valid. For example, change `maxLCPMs` to `maxLcpMs`. Use `@ihyeon/perf-median` 0.1.3 or later in your workspace for the same key checks in `qa_measure_perf`.
+
 ## Programmatic API
 
 ```ts

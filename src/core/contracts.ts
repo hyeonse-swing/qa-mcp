@@ -74,6 +74,9 @@ const PERF_BUDGET_DELTA_KEYS = new Set([
   'maxScriptTransferDeltaKB',
   'maxImageTransferDeltaKB',
 ]);
+const PERF_BUDGET_KEY_BY_LOWERCASE = new Map(
+  [...PERF_BUDGET_ABSOLUTE_KEYS, ...PERF_BUDGET_DELTA_KEYS].map(key => [key.toLowerCase(), key]),
+);
 const PERF_BUDGET_SCORE_KEYS = new Set([
   'minPerformanceScore',
   'minAccessibilityScore',
@@ -518,7 +521,9 @@ export function validateContractValue(value: unknown): ContractValidationResult 
       const isAbs = PERF_BUDGET_ABSOLUTE_KEYS.has(key);
       const isDelta = PERF_BUDGET_DELTA_KEYS.has(key);
       if (!isAbs && !isDelta) {
-        warnings.push({ severity: 'warning', path: `$.${key}`, message: `Unknown budget threshold key "${key}".` });
+        const match = PERF_BUDGET_KEY_BY_LOWERCASE.get(key.toLowerCase());
+        const hint = match ? ` Did you mean "${match}"?` : '';
+        errors.push({ severity: 'error', path: `$.${key}`, message: `Unknown budget key ${JSON.stringify(key)}.${hint}` });
         continue;
       }
       if (val === undefined) continue;
@@ -538,7 +543,7 @@ export function validateContractValue(value: unknown): ContractValidationResult 
       if (isAbs) hasAbsoluteThresholds = true;
       if (isDelta) hasDeltaThresholds = true;
     }
-    if (thresholdCount === 0) {
+    if (thresholdCount === 0 && errors.length === 0) {
       warnings.push({ severity: 'warning', path: '$', message: 'Budget defines no threshold rules.' });
     }
     return {
