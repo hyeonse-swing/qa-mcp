@@ -1,8 +1,11 @@
 # @ihyeon/qa-mcp
 
+[![Glama MCP Server](https://glama.ai/mcp/servers/hyeonse-swing/qa-mcp/badges/score.svg)](https://glama.ai/mcp/servers/hyeonse-swing/qa-mcp)
+
 `@ihyeon` QA 생태계(`browser-error-log`, `error-to-test`, `flow-qa`, `demo-video`, `perf-median`, `webview-bridge-mock`, `a11y-gate`)를 AI 코딩 에이전트에서 안전하게 호출할 수 있도록 제공하는 로컬 전용 [Model Context Protocol (MCP)](https://modelcontextprotocol.io) 서버입니다.
 
 > English documentation: [README.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.md)
+> [Glama MCP 디렉터리](https://glama.ai/mcp/servers/hyeonse-swing/qa-mcp)에서 도구 정의와 품질 점수를 확인하거나 [MCP Inspector](https://glama.ai/mcp/inspector)로 미리 점검할 수 있습니다.
 
 ![@ihyeon/qa-mcp 아키텍처 및 9종 MCP 도구 개요](https://raw.githubusercontent.com/hyeonse-swing/qa-mcp/main/docs/assets/qa-mcp-overview.png)
 

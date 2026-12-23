@@ -1,6 +1,7 @@
 {
   "name": "@ihyeon/qa-mcp",
-  "version": "0.3.2",
+  "mcpName": "io.github.hyeonse-swing/qa-mcp",
+  "version": "0.3.3",
   "description": "Local-first Model Context Protocol (MCP) server exposing @ihyeon QA tools with workspace sandboxing and optional peer adapters.",
   "license": "MIT",
   "author": "Hyeonse Im",

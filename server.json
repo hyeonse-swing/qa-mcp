@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.hyeonse-swing/qa-mcp",
+  "title": "@ihyeon QA MCP",
+  "description": "Sandboxed local MCP server for Playwright QA flows, WCAG a11y gates, perf medians & error logs.",
+  "version": "0.3.3",
+  "websiteUrl": "https://qa.hyeonse.dev",
+  "repository": {
+    "url": "https://github.com/hyeonse-swing/qa-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@ihyeon/qa-mcp",
+      "version": "0.3.3",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--workspace",
+          "description": "Absolute or relative workspace directory enforced by the lexical and realpath sandbox.",
+          "default": ".",
+          "isRequired": false
+        }
+      ]
+    }
+  ]
+}
