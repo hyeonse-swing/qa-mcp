@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createQaMcpServer } from '../dist/esm/index.js';
+import { publishedPeers, requirePublishedPeer } from './published-peers.mjs';
 
 function parseToolText(result) {
   assert.ok(Array.isArray(result.content) && result.content.length > 0);
@@ -439,19 +439,12 @@ test('qa_measure_perf orchestrates injected loadPerfMedian adapter in both measu
   }
 });
 
-const localPerfMedianRoot = '../perf-median';
-
 test(
-  'Non-mocked real @ihyeon/perf-median local smoke resolves peer and runs compare + budget + Markdown/HTML rendering',
-  { skip: !existsSync(path.join(localPerfMedianRoot, 'dist', 'esm', 'index.js')) },
+  'Published peer @ihyeon/perf-median compares reports, enforces a budget, and renders Markdown and HTML',
+  publishedPeers,
   async () => {
-    const base = await mkdtemp(path.join(tmpdir(), 'qa-mcp-real-perf-median-'));
-    const workspace = path.join(base, 'workspace');
-    const peerRoot = path.join(base, 'peers');
-    await mkdir(workspace, { recursive: true });
-    await mkdir(path.join(peerRoot, 'node_modules', '@ihyeon'), { recursive: true });
-    await symlink(localPerfMedianRoot, path.join(peerRoot, 'node_modules', '@ihyeon', 'perf-median'), 'dir');
-
+    const peerRoot = await requirePublishedPeer('@ihyeon/perf-median');
+    const workspace = await mkdtemp(path.join(tmpdir(), 'qa-mcp-real-perf-median-'));
     try {
       await writeFile(
         path.join(workspace, 'baseline.json'),
@@ -529,7 +522,7 @@ test(
         await server.close();
       }
     } finally {
-      await rm(base, { recursive: true, force: true });
+      await rm(workspace, { recursive: true, force: true });
     }
   },
 );

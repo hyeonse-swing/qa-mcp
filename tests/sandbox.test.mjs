@@ -110,20 +110,24 @@ test('sandbox rejects missing or file workspace root', async () => {
 });
 
 test('safeChildEnv strips secret tokens while keeping runtime basics', () => {
+  const base = path.join(tmpdir(), 'qa-mcp-child-env');
+  const binDir = path.join(base, 'bin');
+  const homeDir = path.join(base, 'home');
+  const browserCache = path.join(base, 'browser-cache');
   const env = safeChildEnv({
-    PATH: '/usr/bin',
-    HOME: '/home/dev',
+    PATH: binDir,
+    HOME: homeDir,
     NPM_TOKEN: 'npm_secret_value',
     GITHUB_TOKEN: 'ghp_secret_value',
     OPENAI_API_KEY: 'sk-secret',
     AWS_SECRET_ACCESS_KEY: 'aws-secret',
-    PLAYWRIGHT_BROWSERS_PATH: '/cache/ms-playwright',
+    PLAYWRIGHT_BROWSERS_PATH: browserCache,
     CUSTOM_SAFE_FLAG: '1',
   });
 
-  assert.equal(env.PATH, '/usr/bin');
-  assert.equal(env.HOME, '/home/dev');
-  assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, '/cache/ms-playwright');
+  assert.equal(env.PATH, binDir);
+  assert.equal(env.HOME, homeDir);
+  assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, browserCache);
   assert.equal(env.CUSTOM_SAFE_FLAG, '1');
   assert.equal(env.NPM_TOKEN, undefined);
   assert.equal(env.GITHUB_TOKEN, undefined);

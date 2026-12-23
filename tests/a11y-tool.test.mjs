@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,6 +14,7 @@ import {
   validateContractJson,
   validateContractPairJson,
 } from '../dist/esm/index.js';
+import { publishedPeers, requirePublishedPeer } from './published-peers.mjs';
 
 function parseToolText(result) {
   assert.ok(Array.isArray(result.content) && result.content.length > 0);
@@ -509,20 +509,16 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
   }
 });
 
-const localA11yGateRoot = '../a11y-gate';
-
 test(
-  'Non-mocked real @ihyeon/a11y-gate local smoke resolves peer and runs real compare + Markdown/HTML + live serveDir scan',
-  { skip: !existsSync(path.join(localA11yGateRoot, 'dist', 'esm', 'index.js')) },
+  'Published peer @ihyeon/a11y-gate compares reports, renders Markdown and HTML, and scans a site',
+  publishedPeers,
   async () => {
+    const peerRoot = await requirePublishedPeer('@ihyeon/a11y-gate');
     const base = await mkdtemp(path.join(tmpdir(), 'qa-mcp-real-a11y-gate-'));
     const workspace = path.join(base, 'workspace');
-    const peerRoot = path.join(base, 'peers');
-    await mkdir(path.join(workspace, 'site'), { recursive: true });
-    await mkdir(path.join(peerRoot, 'node_modules', '@ihyeon'), { recursive: true });
-    await symlink(localA11yGateRoot, path.join(peerRoot, 'node_modules', '@ihyeon', 'a11y-gate'), 'dir');
 
     try {
+      await mkdir(path.join(workspace, 'site'), { recursive: true });
       const persisted = makeViolation({ fingerprint: 'persisted-fp-0001', ruleId: 'color-contrast', impact: 'serious' });
       const regressed = makeViolation({ fingerprint: 'new-fp-0000000002', ruleId: 'image-alt', impact: 'critical', target: ['#hero'] });
       const currentReport = makeA11yReport({ violations: [persisted, regressed] });

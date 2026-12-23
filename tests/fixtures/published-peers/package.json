@@ -1,0 +1,8 @@
+{
+  "name": "qa-mcp-published-peer-fixture",
+  "private": true,
+  "dependencies": {
+    "@ihyeon/a11y-gate": "0.1.2",
+    "@ihyeon/perf-median": "0.1.4"
+  }
+}

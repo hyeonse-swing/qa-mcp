@@ -36,6 +36,23 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # Perf Median raises the shared Node 22 floor for the paired integration.
+      - uses: actions/setup-node@v7
+        if: matrix.node == '22.13.0'
+        with:
+          node-version: "22.19.0"
+      - name: Install locked published peers in an isolated fixture
+        run: npm ci --prefix tests/fixtures/published-peers --engine-strict
+      - name: Install Chromium and system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: node tests/fixtures/published-peers/node_modules/playwright/cli.js install --with-deps chromium
+      - name: Install Chromium (macOS / Windows)
+        if: runner.os != 'Linux'
+        run: node tests/fixtures/published-peers/node_modules/playwright/cli.js install chromium
+      - name: Verify published A11y Gate and Perf Median integrations
+        env:
+          QA_MCP_TEST_PUBLISHED_PEERS: "1"
+        run: node --test tests/a11y-tool.test.mjs tests/perf-and-bridge.test.mjs
 
   package_compat:
     name: Package & Consumer Compatibility (publint · attw · pnpm strict)
