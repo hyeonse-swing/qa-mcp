@@ -4,6 +4,8 @@
 
 > English documentation: [README.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.md)
 
+![@ihyeon/qa-mcp 아키텍처 및 9종 MCP 도구 개요](https://raw.githubusercontent.com/hyeonse-swing/qa-mcp/main/docs/assets/qa-mcp-overview.png)
+
 ## 핵심 특징
 
 - **최소 런타임 의존성:** 기본 설치 의존성은 `@modelcontextprotocol/sdk`와 `zod` 두 개뿐입니다. 7종의 `@ihyeon/*` 패키지는 선택적 `peerDependencies`로 필요할 때만 워크스페이스에서 로드합니다.

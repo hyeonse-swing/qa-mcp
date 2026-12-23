@@ -4,6 +4,8 @@ Local-first [Model Context Protocol (MCP)](https://modelcontextprotocol.io) serv
 
 > 한국어 문서는 [README.ko.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/README.ko.md)를 참고하세요.
 
+![@ihyeon/qa-mcp architecture and 9-tool overview](https://raw.githubusercontent.com/hyeonse-swing/qa-mcp/main/docs/assets/qa-mcp-overview.png)
+
 ## Why `@ihyeon/qa-mcp`?
 
 - **Minimal runtime footprint:** Only `@modelcontextprotocol/sdk` and `zod` are installed by default. All seven `@ihyeon/*` QA packages are optional `peerDependencies` resolved lazily from your workspace.
