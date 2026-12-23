@@ -64,11 +64,11 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 | `qa_check_a11y` | Tool | `@ihyeon/a11y-gate` | Scan WCAG 2.0/2.1 A/AA accessibility (`url` / `serveDir`, Light/Dark, Desktop/Mobile) or compare `a11y-gate/report-1` against `a11y-gate/baseline-1` with waiver expiry checks and `.json`/`.md`/`.html` output |
 | `qa://workspace/runs` | Resource | None (built-in) | Read-only JSON inventory of saved runs in `<workspace>/.flowqa/runs` |
 
-The built-in `a11y-report+baseline` check counts a violation as resolved only when the report scanned its exact route, theme, and viewport. The summary and warnings identify unscanned baseline violations separately.
+A baseline finding can be resolved only if its exact rule ran on the same route, theme, viewport name and dimensions. Missing coverage in older reports or baselines counts as unscanned. Regenerate the baseline with a complete scan to record dimensions.
 
-For the same coverage checks in `qa_check_a11y`, use `@ihyeon/a11y-gate` 0.1.1 or later in your workspace.
+For the same coverage checks in `qa_check_a11y`, use `@ihyeon/a11y-gate` 0.1.2 or later in your workspace.
 
-`qa_validate_contract` rejects unknown budget keys even when other thresholds are valid. For example, change `maxLCPMs` to `maxLcpMs`. Use `@ihyeon/perf-median` 0.1.3 or later in your workspace for the same key checks in `qa_measure_perf`.
+`qa_validate_contract` rejects unknown budget keys even when other thresholds are valid. For example, change `maxLCPMs` to `maxLcpMs`. Use `@ihyeon/perf-median` 0.1.4 or later in your workspace for the same key checks in `qa_measure_perf`. A configured threshold fails if its measurement is missing. FCP and LCP must be positive.
 
 ## Programmatic API
 

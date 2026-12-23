@@ -153,7 +153,10 @@ function a11yScanTargetKey(record: Record<string, unknown>): string | null {
   if (!nonEmptyString(route) || typeof theme !== 'string' || !A11Y_THEMES.has(theme) || !nonEmptyString(viewport)) {
     return null;
   }
-  return JSON.stringify([route, theme, viewport]);
+  const { width, height } = record;
+  if (typeof width !== 'number' || !Number.isInteger(width) || width <= 0 ||
+      typeof height !== 'number' || !Number.isInteger(height) || height <= 0) return null;
+  return JSON.stringify([route, theme, viewport, width, height]);
 }
 
 function parseJsonInput(raw: string): { ok: true; value: unknown } | { ok: false; error: string } {
@@ -442,8 +445,9 @@ export function validateContractValue(value: unknown): ContractValidationResult 
           errors.push({ severity: 'error', path: `${p}.vitals`, message: 'vitals object is required.' });
         } else {
           for (const key of ['fcpMs', 'lcpMs', 'tbtMs', 'cls', 'speedIndexMs'] as const) {
-            if (!isFiniteNumber(run.vitals[key])) {
-              errors.push({ severity: 'error', path: `${p}.vitals.${key}`, message: `vitals.${key} must be a finite number.` });
+            const value = run.vitals[key];
+            if (!isFiniteNumber(value) || value < 0 || ((key === 'fcpMs' || key === 'lcpMs') && value === 0)) {
+              errors.push({ severity: 'error', path: `${p}.vitals.${key}`, message: `vitals.${key} must be a ${key === 'fcpMs' || key === 'lcpMs' ? 'positive' : 'non-negative'} finite number.` });
             }
           }
         }
@@ -474,8 +478,8 @@ export function validateContractValue(value: unknown): ContractValidationResult 
       } else {
         for (const key of ['fcpMs', 'lcpMs', 'tbtMs', 'cls', 'speedIndexMs'] as const) {
           const med = getMetricMedian(value.summary.vitals, key);
-          if (med === null) {
-            errors.push({ severity: 'error', path: `$.summary.vitals.${key}.median`, message: `summary.vitals.${key}.median must be a finite number.` });
+          if (med === null || med < 0 || ((key === 'fcpMs' || key === 'lcpMs') && med === 0)) {
+            errors.push({ severity: 'error', path: `$.summary.vitals.${key}.median`, message: `summary.vitals.${key}.median must be a ${key === 'fcpMs' || key === 'lcpMs' ? 'positive' : 'non-negative'} finite number.` });
           } else if (key === 'lcpMs') {
             lcpMedian = med;
           }
@@ -590,6 +594,9 @@ export function validateContractValue(value: unknown): ContractValidationResult 
           errors.push({ severity: 'error', path: `${p}.theme`, message: 'theme must be "light" or "dark".' });
         }
         if (!nonEmptyString(t.viewport)) errors.push({ severity: 'error', path: `${p}.viewport`, message: 'viewport is required.' });
+        if (t.evaluatedRules !== undefined && (!Array.isArray(t.evaluatedRules) || !t.evaluatedRules.every(nonEmptyString))) {
+          errors.push({ severity: 'error', path: `${p}.evaluatedRules`, message: 'evaluatedRules must contain only non-empty rule IDs.' });
+        }
         if (t.violationCount !== undefined && (!Number.isInteger(t.violationCount) || (t.violationCount as number) < 0)) {
           errors.push({ severity: 'error', path: `${p}.violationCount`, message: 'violationCount must be a non-negative integer.' });
         }
@@ -992,7 +999,11 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
 
     const checkMin = (budgetKey: string, metricLabel: string, actual: number | null, unit: string) => {
       const limit = budgetObj[budgetKey];
-      if (!isFiniteNumber(limit) || actual === null) return;
+      if (!isFiniteNumber(limit)) return;
+      if (actual === null) {
+        crossErrors.push({ severity: 'error', path: `$.${budgetKey}`, message: `${metricLabel} was not measured. Cannot evaluate ${budgetKey}.` });
+        return;
+      }
       if (actual < limit) {
         crossErrors.push({
           severity: 'error',
@@ -1004,7 +1015,11 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
 
     const checkMax = (budgetKey: string, metricLabel: string, actual: number | null, unit: string) => {
       const limit = budgetObj[budgetKey];
-      if (!isFiniteNumber(limit) || actual === null) return;
+      if (!isFiniteNumber(limit)) return;
+      if (actual === null) {
+        crossErrors.push({ severity: 'error', path: `$.${budgetKey}`, message: `${metricLabel} was not measured. Cannot evaluate ${budgetKey}.` });
+        return;
+      }
       if (actual > limit) {
         crossErrors.push({
           severity: 'error',
@@ -1071,10 +1086,10 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
     }
 
     const rawEntries = Array.isArray(baselineObj.entries) ? baselineObj.entries.filter(isRecord) : [];
-    const baselineTargetByFingerprint = new Map<string, string | null>();
+    const baselineTargetByFingerprint = new Map<string, Record<string, unknown>>();
     for (const e of rawEntries) {
       if (nonEmptyString(e.fingerprint) && !baselineTargetByFingerprint.has(e.fingerprint)) {
-        baselineTargetByFingerprint.set(e.fingerprint, a11yScanTargetKey(e));
+        baselineTargetByFingerprint.set(e.fingerprint, e);
       }
     }
 
@@ -1123,20 +1138,24 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
       }
     }
 
-    const scannedTargets = new Set<string>();
+    const evaluatedRules = new Map<string, Set<string>>();
     if (Array.isArray(reportObj.targets)) {
       for (const target of reportObj.targets) {
         if (!isRecord(target)) continue;
         const key = a11yScanTargetKey(target);
-        if (key !== null) scannedTargets.add(key);
+        if (key === null || !Array.isArray(target.evaluatedRules) || !target.evaluatedRules.every(nonEmptyString)) continue;
+        const rules = evaluatedRules.get(key) ?? new Set<string>();
+        for (const rule of target.evaluatedRules) rules.add(rule);
+        evaluatedRules.set(key, rules);
       }
     }
 
     let resolvedCount = 0;
     let unscannedCount = 0;
-    for (const [fp, key] of baselineTargetByFingerprint) {
+    for (const [fp, entry] of baselineTargetByFingerprint) {
+      const key = a11yScanTargetKey(entry);
       if (currentFingerprints.has(fp)) continue;
-      if (key !== null && scannedTargets.has(key)) {
+      if (key !== null && nonEmptyString(entry.ruleId) && evaluatedRules.get(key)?.has(entry.ruleId)) {
         resolvedCount++;
       } else {
         unscannedCount++;
@@ -1146,7 +1165,7 @@ export function validateContractPairJson(primaryJson: string, secondaryJson: str
       crossWarnings.push({
         severity: 'warning',
         path: '$.targets',
-        message: `${unscannedCount} baseline violation(s) had no matching route, theme, and viewport in the scan targets.`,
+        message: `${unscannedCount} baseline violation(s) lack confirmed rule coverage at the same route, theme and viewport size.`,
       });
     }
 

@@ -408,3 +408,23 @@ test('flags invalid perf-median and webview-bridge-mock contract fields', () => 
   assert.ok(badTimeline.errors.length >= 7);
   assert.ok(badTimeline.warnings.some(w => w.path === '$.evictedCount'));
 });
+
+test('missing budgeted medians fail in either order and zero paint is not a measurement', () => {
+  const report = structuredClone(validPerfReport);
+  report.summary.scores.accessibility = null;
+  delete report.summary.transferBytes.script;
+  for (const pair of [[report, validPerfBudget], [validPerfBudget, report]]) {
+    const result = validateContractPairJson(...pair.map(item => JSON.stringify(item)));
+    assert.equal(result.valid, false);
+    assert.deepEqual(result.crossErrors.map(issue => issue.path), ['$.minAccessibilityScore', '$.maxScriptTransferKB']);
+    assert.ok(result.crossErrors.every(issue => issue.message.includes('not measured')));
+  }
+  for (const key of ['fcpMs', 'lcpMs']) {
+    const bad = structuredClone(validPerfReport);
+    bad.summary.vitals[key].median = 0;
+    bad.runs[0].vitals[key] = 0;
+    const result = validateContractPairJson(JSON.stringify(bad), JSON.stringify(validPerfBudget));
+    assert.equal(result.valid, false);
+    assert.equal(result.primary.errors.filter(issue => issue.path.includes(key)).length, 2);
+  }
+});

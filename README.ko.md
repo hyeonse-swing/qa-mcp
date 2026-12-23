@@ -64,11 +64,11 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 | `qa_check_a11y` | Tool | `@ihyeon/a11y-gate` | WCAG 2.0/2.1 A/AA 접근성 스캔(`url`/`serveDir`, Light/Dark·Desktop/Mobile) 또는 `a11y-gate/report-1` vs `baseline-1` 비교(만료 면제 검증 및 `.json`/`.md`/`.html` 출력) |
 | `qa://workspace/runs` | Resource | 없음 (내장) | `<workspace>/.flowqa/runs`의 저장된 실행 목록(읽기 전용 JSON) |
 
-내장 `a11y-report+baseline` 검증은 리포트에 해당 경로·테마·뷰포트 조합의 검사 기록이 있을 때만 베이스라인 위반을 해결로 집계합니다. 검사하지 않은 위반은 요약과 경고에 따로 표시합니다.
+같은 경로, 테마, 뷰포트 이름과 크기에서 해당 규칙을 검사해야만 기준선의 위반을 해결로 판정합니다. 이전 보고서나 기준선에 근거가 없으면 미검사로 남습니다. 전체 검사를 다시 실행해 화면 크기가 포함된 기준선을 만드세요.
 
-`qa_check_a11y`에도 같은 판정 기준을 적용하려면 워크스페이스에 `@ihyeon/a11y-gate` 0.1.1 이상을 설치하세요.
+`qa_check_a11y`에도 같은 판정 기준을 적용하려면 워크스페이스에 `@ihyeon/a11y-gate` 0.1.2 이상을 설치하세요.
 
-`qa_validate_contract`는 다른 임계값이 올바르더라도 알 수 없는 예산 키가 있으면 검증에 실패합니다. 예를 들어 `maxLCPMs`는 `maxLcpMs`로 고쳐야 합니다. `qa_measure_perf`에도 같은 키 검사를 적용하려면 워크스페이스에 `@ihyeon/perf-median` 0.1.3 이상을 설치하세요.
+`qa_validate_contract`는 다른 임계값이 올바르더라도 알 수 없는 예산 키가 있으면 검증에 실패합니다. 예를 들어 `maxLCPMs`는 `maxLcpMs`로 고쳐야 합니다. `qa_measure_perf`에도 같은 키 검사를 적용하려면 워크스페이스에 `@ihyeon/perf-median` 0.1.4 이상을 설치하세요. 예산에 지정한 측정값이 없으면 검증에 실패합니다. FCP와 LCP는 0보다 커야 합니다.
 
 ## 보안
 

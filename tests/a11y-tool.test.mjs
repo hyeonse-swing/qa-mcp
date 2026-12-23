@@ -34,6 +34,7 @@ function makeViolation({
 } = {}) {
   return {
     fingerprint,
+    width: 1280, height: 800,
     route,
     theme,
     viewport,
@@ -77,6 +78,7 @@ function makeA11yReport({
         viewport: 'desktop',
         width: 1280,
         height: 800,
+        evaluatedRules: ['button-name', 'color-contrast'],
         violationCount: violations.length,
         passesCount: 15,
         incompleteCount: 0,
@@ -131,6 +133,7 @@ test('validates a11y-gate/report-1, a11y-gate/baseline-1, and a11y-report+baseli
       },
       {
         fingerprint: 'fp-resolved-999',
+        width: 1280, height: 800,
         route: '/',
         theme: 'light',
         viewport: 'desktop',
@@ -536,6 +539,7 @@ test(
           },
           {
             fingerprint: 'resolved-fp-00003',
+            width: 1280, height: 800,
             route: '/',
             theme: 'light',
             viewport: 'desktop',
@@ -651,3 +655,22 @@ test(
     }
   },
 );
+
+test('a resolved accessibility finding requires both rule and viewport size evidence', () => {
+  const report = makeA11yReport({ violations: [] });
+  const [target] = report.targets;
+  const entry = makeViolation({ ruleId: 'button-name' });
+  for (const [sample, previous] of [
+    [{ ...target, evaluatedRules: ['color-contrast'] }, entry],
+    [{ ...target, evaluatedRules: undefined }, entry],
+    [{ ...target, width: 1024 }, entry],
+    [target, { ...entry, height: undefined }],
+  ]) {
+    const result = validateContractPairJson(
+      JSON.stringify({ ...report, targets: [sample] }),
+      JSON.stringify(makeA11yBaseline({ entries: [previous] })),
+    );
+    assert.equal(result.valid, true);
+    assert.match(result.summary, /0 resolved, 1 unscanned/);
+  }
+});
