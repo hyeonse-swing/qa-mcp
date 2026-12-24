@@ -1,3 +1,5 @@
+import { malformedJsonMessage } from './privacy.js';
+
 export type ContractKind =
   | 'browser-error-log/v1'
   | 'browser-error-log/reference'
@@ -169,7 +171,7 @@ function parseJsonInput(raw: string): { ok: true; value: unknown } | { ok: false
   try {
     return { ok: true, value: JSON.parse(raw.replace(/^\uFEFF/, '')) };
   } catch (err) {
-    return { ok: false, error: `Malformed JSON: ${err instanceof Error ? err.message : String(err)}` };
+    return { ok: false, error: malformedJsonMessage(err) };
   }
 }
 

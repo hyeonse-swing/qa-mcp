@@ -8,8 +8,10 @@ import {
 } from './contracts.js';
 import {
   loadOptionalPackage,
+  resolveOptionalPackagePath,
   type OptionalToolLoaders,
 } from './optional-tools.js';
+import { malformedJsonMessage, sanitizeReport } from './privacy.js';
 import { safeChildEnv, type WorkspaceSandbox } from './sandbox.js';
 
 export interface ValidateContractInput {
@@ -56,6 +58,8 @@ export interface RecordReplayInput {
   format?: 'mp4' | 'webm';
   lang?: 'en' | 'ko';
   dryRun?: boolean;
+  allowRemote?: boolean;
+  maskSelectors?: string[];
 }
 
 export interface MeasurePerfInput {
@@ -323,7 +327,7 @@ export async function handleRunFlow(
       ok: false,
       stage: 'parse',
       suitePath: sandbox.toRelative(suiteAbs),
-      error: `Invalid JSON in suite file: ${error instanceof Error ? error.message : String(error)}`,
+      error: malformedJsonMessage(error, 'Invalid JSON in suite file'),
     };
   }
   const validation = validateSuite(rawSuite);
@@ -484,6 +488,15 @@ export async function handleRecordReplay(
     await mkdir(path.dirname(outPathAbs), { recursive: true });
   }
 
+  // Earlier releases ignore the remote-site and mask options. Fail before starting a browser.
+  if (!loaders.loadDemoVideo && !input.dryRun) {
+    const resolved = resolveOptionalPackagePath('@ihyeon/demo-video', sandbox.root, searchDirs);
+    const version = resolved?.version?.match(/^(\d+)\.(\d+)\.(\d+)$/);
+    if (!version || !(Number(version[1]) > 0 || Number(version[2]) > 5
+      || (Number(version[2]) === 5 && Number(version[3]) >= 2))) {
+      throw new Error('Recording requires @ihyeon/demo-video >=0.5.2 for protected replay. Install it in the workspace.');
+    }
+  }
   const demoVideo = loaders.loadDemoVideo
     ? await loaders.loadDemoVideo(sandbox.root)
     : await loadOptionalPackage('@ihyeon/demo-video', sandbox.root, searchDirs);
@@ -500,6 +513,8 @@ export async function handleRecordReplay(
     format: input.format ?? 'mp4',
     lang: input.lang ?? 'en',
     dryRun: input.dryRun ?? false,
+    allowRemote: input.allowRemote === true && process.env.QA_MCP_ALLOW_REMOTE_REPLAY === '1',
+    ...(input.maskSelectors ? { maskSelectors: input.maskSelectors } : {}),
     cwd: sandbox.root,
     env: safeChildEnv(),
   });
@@ -576,24 +591,25 @@ export async function handleMeasurePerf(
     let savedOutPath: string | undefined;
     if (outPathAbs) {
       const ext = path.extname(outPathAbs).toLowerCase();
+      const output = sanitizeReport(comparison);
       let rendered: string;
       if (ext === '.md' || ext === '.markdown') {
         const renderMarkdownReport = perfMedian.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
         if (typeof renderMarkdownReport !== 'function') {
           throw new Error('@ihyeon/perf-median does not export renderMarkdownReport().');
         }
-        rendered = renderMarkdownReport(comparison);
+        rendered = renderMarkdownReport(output);
       } else if (ext === '.html' || ext === '.htm') {
         const renderHtmlReport = perfMedian.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
         if (typeof renderHtmlReport !== 'function') {
           throw new Error('@ihyeon/perf-median does not export renderHtmlReport().');
         }
-        rendered = renderHtmlReport(comparison);
+        rendered = renderHtmlReport(output);
       } else {
-        rendered = `${JSON.stringify(comparison, null, 2)}\n`;
+        rendered = `${JSON.stringify(output, null, 2)}\n`;
       }
       await mkdir(path.dirname(outPathAbs), { recursive: true });
-      await writeFile(outPathAbs, rendered, 'utf8');
+      await writeFile(outPathAbs, rendered, { encoding: 'utf8', mode: 0o600 });
       savedOutPath = sandbox.toRelative(outPathAbs);
     }
 
@@ -630,7 +646,7 @@ export async function handleMeasurePerf(
     try {
       parsed = new URL(input.url);
     } catch {
-      throw new Error(`Invalid URL: ${input.url}`);
+      throw new Error('Invalid URL. Provide a valid HTTP or HTTPS URL.');
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error(`Unsupported URL protocol "${parsed.protocol}". Expected http: or https:.`);
@@ -659,7 +675,7 @@ export async function handleMeasurePerf(
   let savedOutPath: string | undefined;
   if (outPathAbs) {
     await mkdir(path.dirname(outPathAbs), { recursive: true });
-    await writeFile(outPathAbs, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    await writeFile(outPathAbs, `${JSON.stringify(sanitizeReport(report), null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
     savedOutPath = sandbox.toRelative(outPathAbs);
   }
 
@@ -931,24 +947,25 @@ export async function handleCheckA11y(
     let savedOutPath: string | undefined;
     if (outPathAbs) {
       const ext = path.extname(outPathAbs).toLowerCase();
+      const output = sanitizeReport(comparison);
       let rendered: string;
       if (ext === '.md' || ext === '.markdown') {
         const renderMarkdownReport = a11yGate.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
         if (typeof renderMarkdownReport !== 'function') {
           throw new Error('@ihyeon/a11y-gate does not export renderMarkdownReport().');
         }
-        rendered = renderMarkdownReport(comparison);
+        rendered = renderMarkdownReport(output);
       } else if (ext === '.html' || ext === '.htm') {
         const renderHtmlReport = a11yGate.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
         if (typeof renderHtmlReport !== 'function') {
           throw new Error('@ihyeon/a11y-gate does not export renderHtmlReport().');
         }
-        rendered = renderHtmlReport(comparison);
+        rendered = renderHtmlReport(output);
       } else {
-        rendered = `${JSON.stringify(comparison, null, 2)}\n`;
+        rendered = `${JSON.stringify(output, null, 2)}\n`;
       }
       await mkdir(path.dirname(outPathAbs), { recursive: true });
-      await writeFile(outPathAbs, rendered, 'utf8');
+      await writeFile(outPathAbs, rendered, { encoding: 'utf8', mode: 0o600 });
       savedOutPath = sandbox.toRelative(outPathAbs);
     }
 
@@ -995,7 +1012,7 @@ export async function handleCheckA11y(
     try {
       parsed = new URL(input.url);
     } catch {
-      throw new Error(`Invalid URL: ${input.url}`);
+      throw new Error('Invalid URL. Provide a valid HTTP or HTTPS URL.');
     }
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       throw new Error(`Unsupported URL protocol "${parsed.protocol}". Expected http: or https:.`);
@@ -1065,24 +1082,25 @@ export async function handleCheckA11y(
   let savedOutPath: string | undefined;
   if (outPathAbs) {
     const ext = path.extname(outPathAbs).toLowerCase();
+    const output = sanitizeReport(ext === '.json' ? report : comparison ?? report);
     let rendered: string;
     if (ext === '.md' || ext === '.markdown') {
       const renderMarkdownReport = a11yGate.renderMarkdownReport as ((c: Record<string, unknown>) => string) | undefined;
       if (typeof renderMarkdownReport !== 'function') {
         throw new Error('@ihyeon/a11y-gate does not export renderMarkdownReport().');
       }
-      rendered = renderMarkdownReport(comparison ?? report);
+      rendered = renderMarkdownReport(output);
     } else if (ext === '.html' || ext === '.htm') {
       const renderHtmlReport = a11yGate.renderHtmlReport as ((c: Record<string, unknown>) => string) | undefined;
       if (typeof renderHtmlReport !== 'function') {
         throw new Error('@ihyeon/a11y-gate does not export renderHtmlReport().');
       }
-      rendered = renderHtmlReport(comparison ?? report);
+      rendered = renderHtmlReport(output);
     } else {
-      rendered = `${JSON.stringify(report, null, 2)}\n`;
+      rendered = `${JSON.stringify(output, null, 2)}\n`;
     }
     await mkdir(path.dirname(outPathAbs), { recursive: true });
-    await writeFile(outPathAbs, rendered, 'utf8');
+    await writeFile(outPathAbs, rendered, { encoding: 'utf8', mode: 0o600 });
     savedOutPath = sandbox.toRelative(outPathAbs);
   }
 

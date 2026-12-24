@@ -1,7 +1,7 @@
 {
   "name": "@ihyeon/qa-mcp",
   "mcpName": "io.github.hyeonse-swing/qa-mcp",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Local-first Model Context Protocol (MCP) server exposing @ihyeon QA tools with workspace sandboxing and optional peer adapters.",
   "license": "MIT",
   "author": "Hyeonse Im",
@@ -73,7 +73,7 @@
   "peerDependencies": {
     "@ihyeon/a11y-gate": ">=0.1.0",
     "@ihyeon/browser-error-log-protocol": ">=0.2.42",
-    "@ihyeon/demo-video": ">=0.5.0",
+    "@ihyeon/demo-video": ">=0.5.2",
     "@ihyeon/error-to-test": ">=0.5.20",
     "@ihyeon/flow-qa": ">=0.16.0",
     "@ihyeon/perf-median": ">=0.1.0",

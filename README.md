@@ -94,3 +94,7 @@ See [SECURITY.md](https://github.com/hyeonse-swing/qa-mcp/blob/main/SECURITY.md)
 ## License
 
 MIT © Hyeonse Im
+
+## Privacy and retention
+
+Prefer inputPath over inlineText. The local stdio server removes payloads, free-form issue text, example event IDs, selectors and error bodies from tool responses. Clients can retain the remaining metadata. Stored source bundles are separate and should stay private. Use synthetic data. Remote video replay requires the operator to set QA_MCP_ALLOW_REMOTE_REPLAY=1 and the tool call to specify allowRemote. With Demo Video 0.5.2 or later, use maskSelectors for additional private areas.

@@ -212,7 +212,8 @@ test('qa_check_bridge_timeline handles pass, missing channel, bridge errors, lat
       );
       assert.equal(errFail.passed, false);
       assert.equal(errFail.errors.length, 1);
-      assert.equal(errFail.errors[0].error, 'Permission denied');
+      assert.equal(errFail.errors[0].error, '[omitted]');
+      assert.doesNotMatch(JSON.stringify(errFail), /Permission denied/);
       assert.ok(errFail.violations.some(v => v.code === 'BRIDGE_ERROR'));
       assert.ok(errFail.violations.some(v => v.code === 'LATENCY_EXCEEDED'));
 
@@ -315,6 +316,8 @@ test('qa_measure_perf returns OPTIONAL_DEPENDENCY_MISSING when peer is absent an
 test('qa_measure_perf orchestrates injected loadPerfMedian adapter in both measure and compare modes', async () => {
   const workspace = await mkdtemp(path.join(tmpdir(), 'qa-mcp-perf-adapter-'));
   try {
+    const privateText = ['fixture', 'account', 'measure'].join('-');
+    const measuredPath = `/profiles/${privateText}?view=${privateText}`;
     await mkdir(path.join(workspace, 'dist-site'), { recursive: true });
     await writeFile(path.join(workspace, 'dist-site', 'index.html'), '<h1>Hello</h1>', 'utf8');
     await writeFile(path.join(workspace, 'baseline.json'), JSON.stringify(makePerfReport({ perf: 96, lcpMs: 1300 })), 'utf8');
@@ -331,7 +334,9 @@ test('qa_measure_perf orchestrates injected loadPerfMedian adapter in both measu
         return {
           async measureUrl(opts) {
             calls.push(['measureUrl', opts]);
-            return makePerfReport({ url: opts.url ?? 'http://127.0.0.1:4567/', perf: 97, lcpMs: 1150 });
+            const report = makePerfReport({ url: `http://127.0.0.1:4567${measuredPath}`, perf: 97, lcpMs: 1150 });
+            report.path = report.environment.path = measuredPath;
+            return report;
           },
           parseReportJson(raw) {
             calls.push(['parseReportJson']);
@@ -395,8 +400,13 @@ test('qa_measure_perf orchestrates injected loadPerfMedian adapter in both measu
       assert.equal(measureJson.serveDir, 'dist-site');
       assert.equal(measureJson.outPath, 'reports/measured.json');
       assert.equal(measureJson.summary.scores.performance.median, 97);
-      const savedMeasured = JSON.parse(await readFile(path.join(workspace, 'reports', 'measured.json'), 'utf8'));
+      const savedText = await readFile(path.join(workspace, 'reports', 'measured.json'), 'utf8');
+      assert.ok(!savedText.includes(privateText));
+      const savedMeasured = JSON.parse(savedText);
       assert.equal(savedMeasured.schemaVersion, 'perf-median/report-1');
+      assert.equal(savedMeasured.environment.path, '/profiles/[redacted]');
+      assert.equal(savedMeasured.url, 'http://127.0.0.1:4567/profiles/[redacted]');
+      assert.equal(savedMeasured.runs[0].vitals.lcpMs, 1150);
 
       // 2. Compare mode writing .md and .html
       const cmpMd = parseToolText(
@@ -446,6 +456,10 @@ test(
     const peerRoot = await requirePublishedPeer('@ihyeon/perf-median');
     const workspace = await mkdtemp(path.join(tmpdir(), 'qa-mcp-real-perf-median-'));
     try {
+      const privateText = ['fixture', 'customer', 'report'].join('-');
+      const current = makePerfReport({ perf: 82, lcpMs: 2600, totalBytes: 358400, fingerprint: 'b'.repeat(64) });
+      current.path = current.environment.path = `/users/${privateText}?lookup=${privateText}`;
+      current.url = `http://127.0.0.1:4173${current.path}`;
       await writeFile(
         path.join(workspace, 'baseline.json'),
         JSON.stringify(makePerfReport({ perf: 95, lcpMs: 1400, totalBytes: 204800 }), null, 2),
@@ -453,7 +467,7 @@ test(
       );
       await writeFile(
         path.join(workspace, 'current.json'),
-        JSON.stringify(makePerfReport({ perf: 82, lcpMs: 2600, totalBytes: 358400 }), null, 2),
+        JSON.stringify(current, null, 2),
         'utf8',
       );
       await writeFile(
@@ -492,7 +506,9 @@ test(
         assert.equal(cmp.mode, 'compare');
         assert.equal(cmp.schemaVersion, 'perf-median/comparison-1');
         assert.equal(cmp.passed, false);
-        assert.equal(cmp.environmentMatch, true);
+        assert.equal(cmp.environmentMatch, false);
+        assert.deepEqual(cmp.environmentWarnings, ['Path mismatch: baseline="/" vs current="/users/[redacted]".']);
+        assert.ok(!JSON.stringify(cmp).includes(privateText));
         assert.ok(cmp.budgetViolations.length >= 3);
         assert.ok(cmp.budgetViolations.some(v => v.metric === 'performance' && v.kind === 'absolute'));
         assert.ok(cmp.budgetViolations.some(v => v.metric === 'performance' && v.kind === 'delta'));
@@ -502,6 +518,8 @@ test(
         const mdContent = await readFile(path.join(workspace, 'out', 'perf-diff.md'), 'utf8');
         assert.match(mdContent, /@ihyeon\/perf-median Comparison — FAIL/);
         assert.match(mdContent, /Budget Violations/);
+        assert.match(mdContent, /Environment Warnings/);
+        assert.ok(!mdContent.includes(privateText));
 
         // Also render HTML with real @ihyeon/perf-median
         const htmlRes = await client.callTool({
@@ -517,6 +535,30 @@ test(
         const htmlContent = await readFile(path.join(workspace, 'out', 'perf-diff.html'), 'utf8');
         assert.match(htmlContent, /@ihyeon\/perf-median Comparison Report/);
         assert.match(htmlContent, /Budget Violations/);
+        assert.match(htmlContent, /Environment Warnings/);
+        assert.ok(!htmlContent.includes(privateText));
+
+        const jsonRes = await client.callTool({
+          name: 'qa_measure_perf',
+          arguments: { baselinePath: 'baseline.json', currentPath: 'current.json', budgetPath: 'budget.json', outPath: 'out/perf-diff.json' },
+        });
+        assert.notEqual(jsonRes.isError, true);
+        const savedText = await readFile(path.join(workspace, 'out', 'perf-diff.json'), 'utf8');
+        assert.ok(!savedText.includes(privateText));
+        const saved = JSON.parse(savedText);
+        assert.equal(saved.schemaVersion, 'perf-median/comparison-1');
+        assert.equal(saved.current.path, '/users/[redacted]');
+        assert.equal(saved.current.fingerprint, current.environment.fingerprint);
+        assert.equal(saved.vitals.find(metric => metric.metric === 'lcpMs').current.median, 2600);
+        assert.ok((await readFile(path.join(workspace, 'current.json'), 'utf8')).includes(privateText));
+
+        await writeFile(path.join(workspace, 'malformed.json'), privateText, 'utf8');
+        const malformed = await client.callTool({
+          name: 'qa_measure_perf', arguments: { baselinePath: 'baseline.json', currentPath: 'malformed.json' },
+        });
+        assert.equal(malformed.isError, true);
+        assert.match(parseToolText(malformed).error, /^Invalid perf-median report JSON/);
+        assert.ok(!JSON.stringify(malformed).includes(privateText));
       } finally {
         await client.close();
         await server.close();
