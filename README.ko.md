@@ -77,3 +77,7 @@ npm install -D @ihyeon/error-to-test @ihyeon/flow-qa @ihyeon/demo-video @ihyeon/
 ## 라이선스
 
 MIT © Hyeonse Im
+
+## 개인정보와 보관
+
+원문을 요청에 넣는 inlineText보다 inputPath를 권장합니다. stdio 응답에서는 본문·자유 형식 이슈 문구·예시 이벤트 ID·선택자·오류 원문을 줄입니다. 클라이언트가 나머지 메타데이터를 보관할 수 있습니다. 로컬 원본 묶음은 별도로 비공개 관리하세요. 합성 데이터를 사용하세요. 원격 재생은 서버 운영자가 QA_MCP_ALLOW_REMOTE_REPLAY=1을 설정하고 호출에서 allowRemote를 지정해야 합니다. Demo Video 0.5.2 이상에서 maskSelectors로 가릴 영역을 추가할 수 있습니다.

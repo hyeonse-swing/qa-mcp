@@ -1,3 +1,4 @@
+import { formatPrivateResult, safeToolError } from './privacy.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
@@ -29,13 +30,13 @@ export interface QaMcpServerHandle {
 
 function formatToolSuccess(payload: unknown) {
   return {
-    content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
+    content: [{ type: 'text' as const, text: formatPrivateResult(payload) }],
   };
 }
 
 function formatToolError(error: unknown) {
   const payload: Record<string, unknown> = {
-    error: error instanceof Error ? error.message : String(error),
+    error: safeToolError(error),
   };
   if (error instanceof SandboxError) {
     payload.code = error.code;
@@ -46,7 +47,7 @@ function formatToolError(error: unknown) {
   }
   return {
     isError: true,
-    content: [{ type: 'text' as const, text: JSON.stringify(payload, null, 2) }],
+    content: [{ type: 'text' as const, text: formatPrivateResult(payload) }],
   };
 }
 
@@ -59,7 +60,7 @@ export async function createQaMcpServer(
 
   const server = new McpServer({
     name: '@ihyeon/qa-mcp',
-    version: options.version ?? '0.3.4',
+    version: options.version ?? '0.3.6',
   });
 
   server.tool(
@@ -168,6 +169,8 @@ export async function createQaMcpServer(
       outPath: z.string().describe('Workspace-relative output video path (.mp4 or .webm).'),
       format: z.enum(['mp4', 'webm']).optional().describe('Output format: "mp4" (requires FFmpeg) or "webm" (FFmpeg-free Playwright recording).'),
       lang: z.enum(['en', 'ko']).optional().describe('Caption language ("en" or "ko").'),
+      allowRemote: z.boolean().optional().describe('Allow replay against a verified remote test site only if the server operator also enabled QA_MCP_ALLOW_REMOTE_REPLAY=1.'),
+      maskSelectors: z.array(z.string().min(1).max(512)).max(40).optional().describe('Additional elements to cover when recording.'),
       dryRun: z.boolean().optional().describe('Validate inputs without launching Playwright or writing video.'),
     },
     async args => {
@@ -267,7 +270,7 @@ export async function createQaMcpServer(
           {
             uri: uri.href,
             mimeType: 'application/json',
-            text: JSON.stringify(summary, null, 2),
+            text: formatPrivateResult({ ...summary, workspace: '.' }),
           },
         ],
       };

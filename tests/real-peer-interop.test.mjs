@@ -289,7 +289,8 @@ test('Live stdio MCP server dynamically resolves workspace peer without mocked l
       assert.equal(analyze.groupCount, 1);
       assert.equal(analyze.candidateCount, 1);
       assert.equal(analyze.groups[0].count, 2);
-      assert.ok(analyze.groups[0].sampleEventIds.includes('evt-checkout-500'));
+      assert.deepEqual(analyze.groups[0].sampleEventIds, []);
+      assert.equal(analyze.groups[0].message, '[omitted]');
       assert.match(analyze.reviewNotice, /human review/i);
 
       // 3. Trace eventId from the on-disk bundle written in step 2

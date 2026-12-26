@@ -446,7 +446,7 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
       assert.equal(scanJson.outPath, 'out/scan-report.json');
       assert.equal(scanJson.comparison.schemaVersion, 'a11y-gate/comparison-1');
       assert.equal(scanJson.comparison.summary.unscannedCount, 1);
-      assert.deepEqual(scanJson.comparison.unscannedViolations, baseline.entries);
+      assert.deepEqual(scanJson.comparison.unscannedViolations, baseline.entries.map(entry => ({ ...entry, target: [] })));
       const savedScan = JSON.parse(await readFile(path.join(workspace, 'out', 'scan-report.json'), 'utf8'));
       assert.equal(savedScan.schemaVersion, 'a11y-gate/report-1');
 
@@ -467,7 +467,7 @@ test('qa_check_a11y orchestrates injected loadA11yGate adapter in both scan and 
       assert.equal(cmpJsonRes.passed, true);
       assert.equal(cmpJsonRes.outPath, 'out/cmp.json');
       assert.equal(cmpJsonRes.summary.unscannedCount, 1);
-      assert.deepEqual(cmpJsonRes.unscannedViolations, baseline.entries);
+      assert.deepEqual(cmpJsonRes.unscannedViolations, baseline.entries.map(entry => ({ ...entry, target: [] })));
       const savedCmp = JSON.parse(await readFile(path.join(workspace, 'out', 'cmp.json'), 'utf8'));
       assert.equal(savedCmp.schemaVersion, 'a11y-gate/comparison-1');
 
@@ -519,8 +519,12 @@ test(
 
     try {
       await mkdir(path.join(workspace, 'site'), { recursive: true });
+      const privateText = ['fixture', 'customer', 'screen'].join('-');
+      const structuralTarget = ':root > :nth-child(2)';
       const persisted = makeViolation({ fingerprint: 'persisted-fp-0001', ruleId: 'color-contrast', impact: 'serious' });
-      const regressed = makeViolation({ fingerprint: 'new-fp-0000000002', ruleId: 'image-alt', impact: 'critical', target: ['#hero'] });
+      const regressed = makeViolation({ fingerprint: 'new-fp-0000000002', ruleId: 'image-alt', impact: 'critical', target: [structuralTarget, `[data-account="${privateText}"]`] });
+      regressed.htmlSnippet = `<button>${privateText}</button>`;
+      regressed.failureSummary = privateText;
       const currentReport = makeA11yReport({ violations: [persisted, regressed] });
       const baseline = makeA11yBaseline({
         entries: [
@@ -541,14 +545,16 @@ test(
             viewport: 'desktop',
             ruleId: 'button-name',
             impact: 'serious',
-            target: ['#old'],
+            target: [structuralTarget, `[data-account="${privateText}"]`],
+            reason: privateText,
           },
         ],
         waivers: [
           {
             id: 'W-OLD',
             ruleId: 'label',
-            reason: 'Legacy form label migration',
+            selector: `[data-account="${privateText}"]`,
+            reason: privateText,
             expiresAt: '2020-01-01',
           },
         ],
@@ -594,10 +600,14 @@ test(
         assert.equal(cmp.summary.expiredWaiverCount, 1);
         assert.equal(cmp.summary.failingNewCount, 1);
         assert.equal(cmp.outPath, 'out/a11y-diff.md');
+        assert.deepEqual(cmp.newViolations[0].target, [structuralTarget]);
+        assert.ok(!JSON.stringify(cmp).includes(privateText));
 
         const mdContent = await readFile(path.join(workspace, 'out', 'a11y-diff.md'), 'utf8');
         assert.match(mdContent, /@ihyeon\/a11y-gate Regression Report — FAIL/);
         assert.match(mdContent, /Expired Waivers/);
+        assert.ok(!mdContent.includes(privateText));
+        assert.match(mdContent, /W-OLD|resolved-fp-00003/);
 
         // 2. Real compare mode with HTML output
         const cmpHtmlRes = await client.callTool({
@@ -612,6 +622,23 @@ test(
         const htmlContent = await readFile(path.join(workspace, 'out', 'a11y-diff.html'), 'utf8');
         assert.match(htmlContent, /@ihyeon\/a11y-gate Regression Report/);
         assert.match(htmlContent, /Expired Waivers/);
+        assert.ok(!htmlContent.includes(privateText));
+
+        const cmpJsonRes = await client.callTool({
+          name: 'qa_check_a11y',
+          arguments: { baselinePath: 'baseline.json', currentPath: 'current.json', outPath: 'out/a11y-diff.json' },
+        });
+        assert.notEqual(cmpJsonRes.isError, true);
+        const savedText = await readFile(path.join(workspace, 'out', 'a11y-diff.json'), 'utf8');
+        assert.ok(!savedText.includes(privateText));
+        const saved = JSON.parse(savedText);
+        assert.equal(saved.schemaVersion, 'a11y-gate/comparison-1');
+        assert.deepEqual(saved.newViolations[0].target, [structuralTarget, '[element]']);
+        assert.equal(saved.resolvedViolations[0].fingerprint, 'resolved-fp-00003');
+        assert.equal(saved.resolvedViolations[0].width, 1280);
+        assert.equal(saved.expiredWaivers[0].waiver.id, 'W-OLD');
+        assert.equal(saved.expiredWaivers[0].waiver.expiresAt, '2020-01-01');
+        assert.ok((await readFile(path.join(workspace, 'baseline.json'), 'utf8')).includes(privateText));
 
         // 3. Real Playwright + axe-core scan mode against sandboxed static serveDir
         const scanRes = await client.callTool({
