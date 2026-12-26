@@ -3,7 +3,7 @@
   "name": "io.github.hyeonse-swing/qa-mcp",
   "title": "@ihyeon QA MCP",
   "description": "Sandboxed local MCP server for Playwright QA flows, WCAG a11y gates, perf medians & error logs.",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "websiteUrl": "https://qa.hyeonse.dev",
   "repository": {
     "url": "https://github.com/hyeonse-swing/qa-mcp",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "@ihyeon/qa-mcp",
-      "version": "0.3.5",
+      "version": "0.3.6",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
